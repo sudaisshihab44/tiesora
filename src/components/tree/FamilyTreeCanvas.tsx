@@ -143,69 +143,59 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     [generationOptions],
   );
 
+  // Relationship Explorer path nodes are unioned into the focus branch so
+  // "View on Family Tree" can show collateral connections without duplicating
+  // people already present in the focus tree.
+  const visiblePeople = useMemo(() => {
+    const peopleById = new Map(focusTree.people.map((person) => [person.id, person]));
+    if (pathHighlightIds.length > 0) {
+      for (const id of pathHighlightIds) {
+        const person = layoutPeople.find((candidate) => candidate.id === id);
+        if (!person) continue;
+        const level = generationLevels.get(id) ?? person.generation_level ?? 1;
+        if (
+          level >= generationWindow.start &&
+          level <= generationWindow.end
+        ) {
+          peopleById.set(id, person);
+        }
+      }
+    }
+    return [...peopleById.values()];
+  }, [
+    focusTree.people,
+    pathHighlightIds,
+    layoutPeople,
+    generationLevels,
+    generationWindow.start,
+    generationWindow.end,
+  ]);
+
   const emptyCollapsedIds = useMemo(() => new Set<string>(), []);
 
   const layout = useMemo(
     () =>
       computeTreeLayout(
-        focusTree.people,
+        visiblePeople,
         relationships,
         emptyCollapsedIds,
         generationLabels,
       ),
-    [focusTree.people, relationships, emptyCollapsedIds, generationLabels],
+    [visiblePeople, relationships, emptyCollapsedIds, generationLabels],
   );
 
   useEffect(() => {
-    // A new focus starts with parents and children (when available), capped by
-    // the five-generation window.
-    setFocusAncestorDepth(minAncestorDepth);
-    setFocusDescendantDepth(minDescendantDepth);
+    // A new focus fills the entire five-generation window so the selected
+    // person remains connected to ancestors above and descendants below.
+    // The collapse controls can then reduce individual generations.
+    setFocusAncestorDepth(generationWindow.ancestorLimit);
+    setFocusDescendantDepth(generationWindow.descendantLimit);
   }, [
     focusPerson?.id,
     generationWindow.start,
     generationWindow.end,
-    minAncestorDepth,
-    minDescendantDepth,
-  ]);
-
-  // Relationship Explorer path handoff: reveal the part of the path that fits
-  // inside the five-generation window.
-  useEffect(() => {
-    if (!focusPerson || pathHighlightIds.length === 0) return;
-    const pathLevels = pathHighlightIds
-      .map(
-        (id) =>
-          generationLevels.get(id) ??
-          layoutPeople.find((person) => person.id === id)?.generation_level ??
-          focusLevel,
-      )
-      .filter((level) => Number.isFinite(level));
-    if (pathLevels.length === 0) return;
-    const above = Math.max(0, focusLevel - Math.min(...pathLevels));
-    const below = Math.max(0, Math.max(...pathLevels) - focusLevel);
-    setFocusAncestorDepth(
-      Math.min(
-        generationWindow.ancestorLimit,
-        Math.max(minAncestorDepth, above),
-      ),
-    );
-    setFocusDescendantDepth(
-      Math.min(
-        generationWindow.descendantLimit,
-        Math.max(minDescendantDepth, below),
-      ),
-    );
-  }, [
-    pathHighlightIds,
-    focusPerson?.id,
-    focusLevel,
-    generationLevels,
-    layoutPeople,
     generationWindow.ancestorLimit,
     generationWindow.descendantLimit,
-    minAncestorDepth,
-    minDescendantDepth,
   ]);
 
   const pathHighlightSet = useMemo(
@@ -305,6 +295,12 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   useEffect(() => {
     fitToScreenRef.current = fitToScreen;
   }, [fitToScreen]);
+
+  useEffect(() => {
+    if (pathHighlightIds.length === 0) return;
+    const frame = requestAnimationFrame(() => fitToScreenRef.current(true));
+    return () => cancelAnimationFrame(frame);
+  }, [pathHighlightIds, layout.nodes.length]);
 
   const previousFocusRef = useRef<{
     id?: string;

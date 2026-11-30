@@ -65,8 +65,9 @@ to override Darvesh.
 - Parents are placed above, siblings alongside, spouse(s) beside, and children
   below.
 - The selected person is highlighted and centered.
-- Expanding ancestors or descendants recalculates the visible layout.
-- Collapse buttons hide one additional generation at a time.
+- A new focus fills the entire available five-generation window: ancestors
+  above, siblings alongside, spouse(s) beside, and children/descendants below.
+- Collapse hides one additional generation at a time; expand restores it.
 - Expansion stops at the five-generation window and shows a
   **Five-generation limit** indicator when deeper records exist.
 
@@ -86,9 +87,12 @@ Supabase records used by the Relationship Explorer.
 ## Large-tree behavior
 
 - The 675-member family never renders all members by default.
-- Darvesh’s branch opens with immediate family; descendants expand one
-  generation per click up to the five-generation cap.
-- Explicit **Fit** can shrink the visible branch to show all currently expanded
+- A focused person opens with the complete recorded five-generation branch, so
+  parents and grandparents are not dropped when children are shown.
+- Darvesh’s full Generation 1–5 branch opens at 55%; descendants are capped at
+  Generation 5.
+- Collapse reduces the visible branch one generation at a time.
+- Explicit **Fit** can shrink the visible branch to show all currently visible
   cards.
 - The tree re-centers the focused card when the viewport/orientation changes.
 - All members beyond the visible window remain preserved for search and
@@ -97,14 +101,16 @@ Supabase records used by the Relationship Explorer.
 ## Verification
 
 - Focus tree tests: **16/16 passing**.
-- Relationship engine tests: **36/36 passing**.
+- Relationship engine tests: **39/39 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **82/82 passing**.
+- Combined suite: **85/85 passing**.
 - Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
 - Expanding Darvesh’s descendants reaches Generation 5; maximum visible card generation is 5.
-- Searching Badar recalculates the window to Generations 6–10; ancestor expansion shows grandparents and stops at the recorded/window limit.
+- Searching Badar recalculates the window to Generations 6–10; both parents/grandparents and children/descendants are shown within the window.
+- Clicking **Safdar Hussain** (Generation 7) shows all 13 relevant cards: both parents, five siblings, spouse, and four children. The selected card and parent/child connectors remain visible.
+- No duplicate cards appear in the focused family unit.
 - Home returns to Darvesh; reloading the app starts at Darvesh again.
 - Relationship Explorer → View on Family Tree focuses the path source and highlights the path nodes within the five-generation window.
 - Mobile 390px: focused card remains fully visible at 65%; no page-width overflow.
