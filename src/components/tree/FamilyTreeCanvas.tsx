@@ -702,6 +702,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
                 return (
                   <div
                     key={node.person.id}
+                    data-person-id={node.person.id}
                     style={{
                       position: 'absolute',
                       transform: `translate(${node.x}px, ${node.y}px)`,
