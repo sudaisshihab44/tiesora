@@ -588,6 +588,119 @@ export function runRelationshipTestSuite(): {
     });
   }
 
+  // 32. Third and fourth cousins are based on the shared ancestor distance,
+  // not on a generic "distant relative" label.
+  {
+    const people: FamilyPerson[] = [
+      makePerson('c0', SYNTH_FAMILY, 'Common Ancestor', 'male', 1),
+      makePerson('a1', SYNTH_FAMILY, 'Branch A 1', 'male', 2),
+      makePerson('a2', SYNTH_FAMILY, 'Branch A 2', 'male', 3),
+      makePerson('a3', SYNTH_FAMILY, 'Branch A 3', 'male', 4),
+      makePerson('a4', SYNTH_FAMILY, 'Branch A 4', 'male', 5),
+      makePerson('a5', SYNTH_FAMILY, 'Branch A 5', 'male', 6),
+      makePerson('b1', SYNTH_FAMILY, 'Branch B 1', 'female', 2),
+      makePerson('b2', SYNTH_FAMILY, 'Branch B 2', 'female', 3),
+      makePerson('b3', SYNTH_FAMILY, 'Branch B 3', 'female', 4),
+      makePerson('b4', SYNTH_FAMILY, 'Branch B 4', 'female', 5),
+      makePerson('b5', SYNTH_FAMILY, 'Branch B 5', 'female', 6),
+    ];
+    const rels = [
+      makeRelationship('rc0a1', SYNTH_FAMILY, 'c0', 'a1'),
+      makeRelationship('rc0b1', SYNTH_FAMILY, 'c0', 'b1'),
+      makeRelationship('ra1a2', SYNTH_FAMILY, 'a1', 'a2'),
+      makeRelationship('ra2a3', SYNTH_FAMILY, 'a2', 'a3'),
+      makeRelationship('ra3a4', SYNTH_FAMILY, 'a3', 'a4'),
+      makeRelationship('ra4a5', SYNTH_FAMILY, 'a4', 'a5'),
+      makeRelationship('rb1b2', SYNTH_FAMILY, 'b1', 'b2'),
+      makeRelationship('rb2b3', SYNTH_FAMILY, 'b2', 'b3'),
+      makeRelationship('rb3b4', SYNTH_FAMILY, 'b3', 'b4'),
+      makeRelationship('rb4b5', SYNTH_FAMILY, 'b4', 'b5'),
+    ];
+    const third = calculateRelationship(
+      people.find((p) => p.id === 'a4')!,
+      people.find((p) => p.id === 'b4')!,
+      people,
+      rels,
+    );
+    const fourth = calculateRelationship(
+      people.find((p) => p.id === 'a5')!,
+      people.find((p) => p.id === 'b5')!,
+      people,
+      rels,
+    );
+    results.push({
+      title: 'Third and Fourth Cousin Test',
+      expected: 'Third Cousin / Fourth Cousin',
+      actual: `${third.primaryLabel} / ${fourth.primaryLabel}`,
+      passed:
+        third.primaryLabel === 'Third Cousin' &&
+        fourth.primaryLabel === 'Fourth Cousin',
+      notes: `${third.pathDescription} | ${fourth.pathDescription}`,
+    });
+  }
+
+  // 33. Elder/younger sibling order is only added when birth dates support it.
+  {
+    const parent = makePerson('age_parent', SYNTH_FAMILY, 'Age Parent', 'male', 1);
+    const older = {
+      ...makePerson('age_older', SYNTH_FAMILY, 'Older Sister', 'female', 2),
+      birth_date: '1980-01-01',
+    };
+    const younger = {
+      ...makePerson('age_younger', SYNTH_FAMILY, 'Younger Brother', 'male', 2),
+      birth_date: '1988-01-01',
+    };
+    const rels = [
+      makeRelationship('rage1', SYNTH_FAMILY, 'age_parent', 'age_older'),
+      makeRelationship('rage2', SYNTH_FAMILY, 'age_parent', 'age_younger'),
+    ];
+    const fromYounger = calculateRelationship(younger, older, [parent, older, younger], rels);
+    const fromOlder = calculateRelationship(older, younger, [parent, older, younger], rels);
+    results.push({
+      title: 'Elder / Younger Sibling Test',
+      expected: 'Sister elder / Brother younger',
+      actual: `${fromYounger.primaryLabel} ${fromYounger.ageRelation ?? 'no-age'} / ${fromOlder.primaryLabel} ${fromOlder.ageRelation ?? 'no-age'}`,
+      passed:
+        fromYounger.primaryLabel === 'Sister' &&
+        fromYounger.ageRelation === 'elder' &&
+        fromOlder.primaryLabel === 'Brother' &&
+        fromOlder.ageRelation === 'younger',
+      notes: `${fromYounger.relationshipDetail} | ${fromOlder.relationshipDetail}`,
+    });
+  }
+
+  // 34. IDs, not display names, distinguish members with identical names.
+  {
+    const parent = makePerson('same_parent', SYNTH_FAMILY, 'Same Parent', 'male', 1);
+    const connected = {
+      ...makePerson('same_child_a', SYNTH_FAMILY, 'Same Name', 'female', 2),
+    };
+    const unrelated = {
+      ...makePerson('same_child_b', SYNTH_FAMILY, 'Same Name', 'male', 2),
+    };
+    const rels = [makeRelationship('rsame', SYNTH_FAMILY, 'same_parent', 'same_child_a')];
+    const connectedResult = calculateRelationship(
+      parent,
+      connected,
+      [parent, connected, unrelated],
+      rels,
+    );
+    const unrelatedResult = calculateRelationship(
+      parent,
+      unrelated,
+      [parent, connected, unrelated],
+      rels,
+    );
+    results.push({
+      title: 'Identical Names Use Member IDs',
+      expected: 'Daughter / No Verified Relationship Found',
+      actual: `${connectedResult.primaryLabel} / ${unrelatedResult.primaryLabel}`,
+      passed:
+        connectedResult.primaryLabel === 'Daughter' &&
+        unrelatedResult.primaryLabel === 'No Verified Relationship Found',
+    });
+  }
+
   // 32. Mother and daughter direction.
   {
     const daughter = calculateSynth('s_child_a', 's_mother');

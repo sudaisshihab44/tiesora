@@ -132,6 +132,27 @@ export const RelationshipExplorer: React.FC<RelationshipExplorerProps> = ({
     return calculateRelationship(personA, personB, people, relationships);
   }, [personA, personB, people, relationships]);
 
+  const reverseCalculation = useMemo(() => {
+    if (!personA || !personB || personA.id === personB.id) return null;
+    return calculateRelationship(personB, personA, people, relationships);
+  }, [personA, personB, people, relationships]);
+
+  const directionPair = useMemo(() => {
+    if (!calculation) return '';
+    if (
+      calculation.connectionStatus === 'not_found' ||
+      calculation.connectionStatus === 'invalid' ||
+      calculation.primaryLabel === 'Self'
+    ) {
+      return calculation.primaryLabel;
+    }
+    const reverseLabel = reverseCalculation?.primaryLabel;
+    if (!reverseLabel || reverseLabel === calculation.primaryLabel) {
+      return calculation.primaryLabel;
+    }
+    return `${reverseLabel} → ${calculation.primaryLabel}`;
+  }, [calculation, reverseCalculation]);
+
   const handleSwap = () => {
     setPersonAId(personBId);
     setPersonBId(personAId);
@@ -270,7 +291,7 @@ export const RelationshipExplorer: React.FC<RelationshipExplorerProps> = ({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-stone-400">
-                    Calculated Relationship
+                    Relationship Identified
                   </span>
                   <span className="text-xs text-stone-300">·</span>
                   <span
@@ -281,7 +302,7 @@ export const RelationshipExplorer: React.FC<RelationshipExplorerProps> = ({
                   </span>
                 </div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-stone-900 mt-2 tracking-tight">
-                  {calculation.primaryLabel}
+                  {directionPair}
                 </h2>
                 <p className="text-sm text-stone-600 mt-2 leading-relaxed max-w-2xl">
                   {calculation.pathDescription}
@@ -328,6 +349,23 @@ export const RelationshipExplorer: React.FC<RelationshipExplorerProps> = ({
                   <span className="text-xs font-semibold text-stone-800 truncate">
                     {calculation.targetPerson.display_name}
                   </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectPerson(calculation.sourcePerson)}
+                    className="text-[10px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline"
+                  >
+                    View Person A Profile
+                  </button>
+                  <span className="text-stone-300">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectPerson(calculation.targetPerson)}
+                    className="text-[10px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline"
+                  >
+                    View Person B Profile
+                  </button>
                 </div>
               </div>
 

@@ -91,8 +91,11 @@ never used as proof that two people are parent and child.
 
 - Person A and Person B are searchable by partial/full name, branch, or
   generation; suggestions show photos and generation numbers.
-- The result card shows the relationship name, direction, status, explanation,
-  closest common ancestor, and generation distance.
+- The result card shows a reciprocal direction pair such as
+  **Grandfather → Grandson**, the relationship status, explanation, closest
+  common ancestor, generation distance, and both profile actions.
+- **View Person A Profile** and **View Person B Profile** open the existing
+  profile drawer.
 - The old unconditional "Graph Verified" badge was removed. Graph connectivity
   and relationship certainty are separate.
 - Collateral relationships show a two-branch view from the closest common
@@ -129,10 +132,10 @@ the capture run reported zero console errors.
 
 ## Verification
 
-- Relationship engine tests: **36/36 passing**.
+- Relationship engine tests: **39/39 passing**.
 - Focus tree tests: **16/16 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **82/82 passing**.
+- Combined suite: **85/85 passing**.
 - Real-data scenarios verified:
   - Father/son
   - Grandfather/grandson
@@ -144,6 +147,10 @@ the capture run reported zero console errors.
   - First cousin
   - First cousin once removed
   - Second cousin
+  - Third cousin
+  - Fourth cousin
+  - Elder/younger sibling when birth dates exist
+  - Identical display names resolved by member ID
   - Parent-in-law
   - Sibling-in-law
   - Child-in-law
