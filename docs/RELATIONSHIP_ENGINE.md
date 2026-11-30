@@ -102,8 +102,8 @@ never used as proof that two people are parent and child.
   ancestor to each selected person.
 - The complete clickable step-by-step path is shown only when a real path
   exists.
-- **View on Family Tree** focuses a generation spanning the path and highlights
-  the path nodes in the Interactive Tree.
+- **View on Family Tree** focuses the path source and highlights the recorded
+  path nodes inside the five-generation tree window.
 - Missing records are listed with an explicit warning that Tiesora does not
   guess.
 
@@ -165,14 +165,13 @@ the capture run reported zero console errors.
 
 Production verification at `https://tiesora-alpha.vercel.app`:
 
-- Default parent result: **Son / Verified Relationship**.
-- Grandfather: **Verified Relationship** with common ancestor and path.
-- First cousin: **Verified Relationship** with two-branch view.
-- Sibling-in-law: **Verified Relationship** with a complete path.
-- Abdul Latheef → Maher: **Incomplete Family Records**, no fabricated path.
-- **View on Family Tree**: focuses Generation 2 and highlights all 3 path cards.
-- Mobile 390 px: no page overflow; both searchable pickers fit.
-- Viewer: can calculate Grandfather; no User Management or Add Member controls.
+- Darvesh Mohammed → Abdul Hayath shows **Grandfather → Grandson**.
+- Swapping the people shows **Grandson → Grandfather**.
+- Common ancestor, generation distance, and complete path are present.
+- **View Person A Profile** and **View Person B Profile** open the profile drawer.
+- **View on Family Tree** focuses the path source and highlights the recorded path.
+- Abdul Latheef → Maher remains **Incomplete Family Records** with no fabricated path.
+- Viewer can calculate relationships; no Admin or Add Member controls.
 - Browser console: **0 errors**.
 
 ## Known data limitations
