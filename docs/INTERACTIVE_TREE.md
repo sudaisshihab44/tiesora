@@ -110,7 +110,7 @@ Supabase records used by the Relationship Explorer.
 - Expanding Darvesh’s descendants reaches Generation 5; maximum visible card generation is 5.
 - Searching Badar recalculates the window to Generations 6–10; both parents/grandparents and children/descendants are shown within the window.
 - Clicking **Safdar Hussain** (Generation 7) shows all 13 relevant cards: both parents, five siblings, spouse, and four children. The selected card and parent/child connectors remain visible.
-- No duplicate cards appear in the focused family unit.
+- Production check: Darvesh's full branch renders **27 cards / 27 unique member IDs**; Safdar renders **13 cards / 13 unique member IDs**. No duplicate nodes.
 - Home returns to Darvesh; reloading the app starts at Darvesh again.
 - Relationship Explorer → View on Family Tree focuses the path source and highlights the path nodes within the five-generation window.
 - Mobile 390px: focused card remains fully visible at 65%; no page-width overflow.
