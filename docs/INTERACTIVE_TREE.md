@@ -103,12 +103,10 @@ Supabase records used by the Relationship Explorer.
 - Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
-- Expanding Darvesh’s descendants reaches Generation 5 and stops there.
-- Searching Badar recalculates the window to Generations 6–10; ancestor
-  expansion shows grandparents and stops at the recorded/window limit.
-- Home returns to Darvesh.
-- Relationship Explorer → View on Family Tree focuses the path source and
-  highlights the path nodes within the five-generation window.
-- Mobile 390px: focused card remains fully visible at a responsive zoom; no
-  page-width overflow.
+- Expanding Darvesh’s descendants reaches Generation 5; maximum visible card generation is 5.
+- Searching Badar recalculates the window to Generations 6–10; ancestor expansion shows grandparents and stops at the recorded/window limit.
+- Home returns to Darvesh; reloading the app starts at Darvesh again.
+- Relationship Explorer → View on Family Tree focuses the path source and highlights the path nodes within the five-generation window.
+- Mobile 390px: focused card remains fully visible at 65%; no page-width overflow.
+- Viewer can use the tree; no Add Member or User Management controls.
 - Browser console: zero errors.
