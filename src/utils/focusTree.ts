@@ -13,6 +13,58 @@ export interface FocusTreeResult {
   siblingCount: number;
 }
 
+export interface GenerationWindow {
+  start: number;
+  end: number;
+  maxGeneration: number;
+  ancestorLimit: number;
+  descendantLimit: number;
+}
+
+export const VISIBLE_GENERATION_COUNT = 5;
+export const DEFAULT_HOME_PERSON_NAME = 'Darvesh Mohammed';
+
+export function findConfiguredHomePerson(
+  people: FamilyPerson[],
+): FamilyPerson | undefined {
+  const normalized = DEFAULT_HOME_PERSON_NAME.trim().toLowerCase();
+  const matches = people.filter(
+    (person) =>
+      person.full_name.trim().toLowerCase() === normalized ||
+      person.display_name.trim().toLowerCase() === normalized,
+  );
+  if (matches.length === 0) return undefined;
+  const firstGeneration = matches.filter((person) => person.generation_level === 1);
+  if (firstGeneration.length === 1) return firstGeneration[0];
+  if (matches.length === 1) return matches[0];
+  return undefined;
+}
+
+export function computeGenerationWindow(
+  focusLevel: number,
+  allLevels: Iterable<number>,
+): GenerationWindow {
+  const levels = [...allLevels].filter((level) => Number.isFinite(level));
+  const maxGeneration = Math.max(1, focusLevel, ...levels);
+  const safeFocus = Math.min(Math.max(1, focusLevel), maxGeneration);
+  const maxStart = Math.max(1, maxGeneration - (VISIBLE_GENERATION_COUNT - 1));
+  const start = Math.max(
+    1,
+    Math.min(safeFocus - Math.floor(VISIBLE_GENERATION_COUNT / 2), maxStart),
+  );
+  const end = Math.min(
+    maxGeneration,
+    start + VISIBLE_GENERATION_COUNT - 1,
+  );
+  return {
+    start,
+    end,
+    maxGeneration,
+    ancestorLimit: Math.max(0, safeFocus - start),
+    descendantLimit: Math.max(0, end - safeFocus),
+  };
+}
+
 interface FocusIndex {
   byId: Map<string, FamilyPerson>;
   parentMap: Map<string, string[]>;
@@ -114,8 +166,8 @@ export function computeFocusTree(
 
   const ancestorDepths = collectDepths(focusPersonId, index.parentMap);
   const descendantDepths = collectDepths(focusPersonId, index.childMap);
-  const safeAncestorDepth = Math.max(1, ancestorDepth);
-  const safeDescendantDepth = Math.max(1, descendantDepth);
+  const safeAncestorDepth = Math.max(0, ancestorDepth);
+  const safeDescendantDepth = Math.max(0, descendantDepth);
 
   const visibleIds = new Set<string>([focusPersonId]);
 

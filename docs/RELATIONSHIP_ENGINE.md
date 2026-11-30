@@ -130,10 +130,9 @@ the capture run reported zero console errors.
 ## Verification
 
 - Relationship engine tests: **36/36 passing**.
-- Focus tree tests: **10/10 passing**.
-- Tree preference tests: **5/5 passing**.
+- Focus tree tests: **16/16 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **81/81 passing**.
+- Combined suite: **82/82 passing**.
 - Real-data scenarios verified:
   - Father/son
   - Grandfather/grandson

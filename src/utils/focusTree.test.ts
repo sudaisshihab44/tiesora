@@ -1,4 +1,8 @@
-import { computeFocusTree } from './focusTree';
+import {
+  computeFocusTree,
+  computeGenerationWindow,
+  findConfiguredHomePerson,
+} from './focusTree';
 import type { FamilyPerson, Relationship } from '../types';
 
 interface FocusTestResult {
@@ -209,6 +213,73 @@ export function runFocusTreeTestSuite(): {
       expected: 'aunt absent',
       actual: `aunt=${result.people.some((item) => item.id === 'aunt')}`,
       passed: !result.people.some((item) => item.id === 'aunt'),
+    });
+  }
+
+  {
+    const levels = Array.from({ length: 10 }, (_, index) => index + 1);
+    const homeWindow = computeGenerationWindow(1, levels);
+    const middleWindow = computeGenerationWindow(5, levels);
+    const lateWindow = computeGenerationWindow(8, levels);
+    results.push({
+      title: 'Five-generation window follows the focus generation',
+      expected: '1-5 / 3-7 / 6-10',
+      actual: `${homeWindow.start}-${homeWindow.end} / ${middleWindow.start}-${middleWindow.end} / ${lateWindow.start}-${lateWindow.end}`,
+      passed:
+        homeWindow.start === 1 &&
+        homeWindow.end === 5 &&
+        middleWindow.start === 3 &&
+        middleWindow.end === 7 &&
+        lateWindow.start === 6 &&
+        lateWindow.end === 10,
+    });
+    results.push({
+      title: 'Window limits for Darvesh root',
+      expected: '0 ancestors / 4 descendants',
+      actual: `${homeWindow.ancestorLimit} / ${homeWindow.descendantLimit}`,
+      passed:
+        homeWindow.ancestorLimit === 0 && homeWindow.descendantLimit === 4,
+    });
+    results.push({
+      title: 'Window limits for a middle-generation focus',
+      expected: '2 ancestors / 2 descendants',
+      actual: `${middleWindow.ancestorLimit} / ${middleWindow.descendantLimit}`,
+      passed:
+        middleWindow.ancestorLimit === 2 &&
+        middleWindow.descendantLimit === 2,
+    });
+  }
+
+  {
+    const levels = [1, 2, 3];
+    const window = computeGenerationWindow(2, levels);
+    results.push({
+      title: 'Small families use their available generation range',
+      expected: '1-3',
+      actual: `${window.start}-${window.end}`,
+      passed: window.start === 1 && window.end === 3,
+    });
+  }
+
+  {
+    const darvesh = person('darvesh', 'Darvesh Mohammed', 'male', 1);
+    const other = person('other', 'Someone Else', 'female', 1);
+    const found = findConfiguredHomePerson([other, darvesh]);
+    results.push({
+      title: 'Configured Darvesh home person is resolved by stable name',
+      expected: 'darvesh',
+      actual: found?.id ?? 'missing',
+      passed: found?.id === 'darvesh',
+    });
+
+    const duplicate1 = person('dup-1', 'Darvesh Mohammed', 'male', 1);
+    const duplicate2 = person('dup-2', 'Darvesh Mohammed', 'male', 1);
+    const ambiguous = findConfiguredHomePerson([duplicate1, duplicate2]);
+    results.push({
+      title: 'Ambiguous duplicate home names are not chosen arbitrarily',
+      expected: 'undefined',
+      actual: String(ambiguous),
+      passed: ambiguous === undefined,
     });
   }
 

@@ -4,10 +4,9 @@ import {
   ArrowUp,
   Check,
   Crosshair,
-  GitFork,
   Home,
   Maximize2,
-  Pin,
+  Minus,
   Users,
 } from 'lucide-react';
 import type { FamilyPerson } from '../../types';
@@ -17,8 +16,14 @@ interface FocusBarProps {
   focusPerson: FamilyPerson;
   ancestorDepth: number;
   descendantDepth: number;
+  minAncestorDepth: number;
+  minDescendantDepth: number;
   maxAncestorDepth: number;
   maxDescendantDepth: number;
+  ancestorWindowLimited: boolean;
+  descendantWindowLimited: boolean;
+  windowStart: number;
+  windowEnd: number;
   nextAncestorCount: number;
   nextDescendantCount: number;
   parentCount: number;
@@ -27,14 +32,14 @@ interface FocusBarProps {
   siblingCount: number;
   visibleCount: number;
   onExpandAncestors: () => void;
+  onCollapseAncestors: () => void;
   onExpandDescendants: () => void;
+  onCollapseDescendants: () => void;
   onCenterFocus: () => void;
   onFitFocus: () => void;
   isHomePerson: boolean;
   hasHomePerson: boolean;
-  onSetHomePerson: () => void;
   onGoHome: () => void;
-  onFullTree: () => void;
 }
 
 function ancestorGenerationLabel(depth: number): string {
@@ -53,8 +58,14 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   focusPerson,
   ancestorDepth,
   descendantDepth,
+  minAncestorDepth,
+  minDescendantDepth,
   maxAncestorDepth,
   maxDescendantDepth,
+  ancestorWindowLimited,
+  descendantWindowLimited,
+  windowStart,
+  windowEnd,
   nextAncestorCount,
   nextDescendantCount,
   parentCount,
@@ -63,17 +74,19 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   siblingCount,
   visibleCount,
   onExpandAncestors,
+  onCollapseAncestors,
   onExpandDescendants,
+  onCollapseDescendants,
   onCenterFocus,
   onFitFocus,
   isHomePerson,
   hasHomePerson,
-  onSetHomePerson,
   onGoHome,
-  onFullTree,
 }) => {
   const canExpandAncestors = maxAncestorDepth > ancestorDepth;
+  const canCollapseAncestors = ancestorDepth > minAncestorDepth;
   const canExpandDescendants = maxDescendantDepth > descendantDepth;
+  const canCollapseDescendants = descendantDepth > minDescendantDepth;
   const nextAncestorLabel = ancestorGenerationLabel(ancestorDepth + 1);
   const nextDescendantLabel = descendantGenerationLabel(descendantDepth + 1);
 
@@ -92,6 +105,13 @@ export const FocusBar: React.FC<FocusBarProps> = ({
               <span className="text-[10px] font-medium text-stone-400 flex items-center gap-1">
                 <Users className="w-3 h-3" />
                 {visibleCount} shown
+              </span>
+              <span className="text-stone-300">·</span>
+              <span
+                className="text-[10px] font-semibold text-emerald-800"
+                title="Five-generation display window"
+              >
+                Generations {windowStart}–{windowEnd}
               </span>
               {isHomePerson && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[9px] font-bold uppercase tracking-wider text-amber-800">
@@ -123,23 +143,11 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             <button
               type="button"
               onClick={onGoHome}
-              title="Return to the home person"
+              title="Return to Darvesh Mohammed, the configured home person"
               className="px-2.5 py-1.5 bg-white border border-amber-600/30 text-amber-900 rounded-lg text-[11px] font-semibold hover:bg-amber-50 transition-colors flex items-center gap-1"
             >
               <Home className="w-3.5 h-3.5" />
               Home
-            </button>
-          )}
-
-          {!isHomePerson && (
-            <button
-              type="button"
-              onClick={onSetHomePerson}
-              title={`Set ${focusPerson.display_name} as the home person`}
-              className="px-2 py-1.5 bg-white border border-stone-300 text-stone-600 rounded-lg text-[11px] font-semibold hover:bg-stone-50 hover:text-emerald-800 transition-colors flex items-center gap-1"
-            >
-              <Pin className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Set home</span>
             </button>
           )}
 
@@ -158,6 +166,10 @@ export const FocusBar: React.FC<FocusBarProps> = ({
                 </span>
               )}
             </button>
+          ) : ancestorWindowLimited ? (
+            <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
+              Five-generation limit
+            </span>
           ) : maxAncestorDepth === 0 ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
               No recorded ancestors
@@ -165,8 +177,18 @@ export const FocusBar: React.FC<FocusBarProps> = ({
           ) : (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium flex items-center gap-1">
               <Check className="w-3.5 h-3.5 text-emerald-700" />
-              All recorded ancestors shown
+              Ancestors shown
             </span>
+          )}
+          {canCollapseAncestors && (
+            <button
+              type="button"
+              onClick={onCollapseAncestors}
+              title="Hide one ancestor generation"
+              className="p-2 bg-white border border-stone-300 text-stone-600 rounded-lg hover:bg-stone-50 hover:text-emerald-800 transition-colors"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
           )}
 
           {canExpandDescendants ? (
@@ -184,6 +206,10 @@ export const FocusBar: React.FC<FocusBarProps> = ({
                 </span>
               )}
             </button>
+          ) : descendantWindowLimited ? (
+            <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
+              Five-generation limit
+            </span>
           ) : maxDescendantDepth === 0 ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
               No recorded descendants
@@ -191,8 +217,18 @@ export const FocusBar: React.FC<FocusBarProps> = ({
           ) : (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium flex items-center gap-1">
               <Check className="w-3.5 h-3.5 text-emerald-700" />
-              All recorded descendants shown
+              Descendants shown
             </span>
+          )}
+          {canCollapseDescendants && (
+            <button
+              type="button"
+              onClick={onCollapseDescendants}
+              title="Hide one descendant generation"
+              className="p-2 bg-white border border-stone-300 text-stone-600 rounded-lg hover:bg-stone-50 hover:text-emerald-800 transition-colors"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
           )}
 
           <button
@@ -212,15 +248,6 @@ export const FocusBar: React.FC<FocusBarProps> = ({
           >
             <Maximize2 className="w-3.5 h-3.5" />
             Fit
-          </button>
-
-          <button
-            type="button"
-            onClick={onFullTree}
-            className="px-2.5 py-1.5 bg-emerald-800 text-white rounded-lg text-[11px] font-semibold hover:bg-emerald-900 transition-colors flex items-center gap-1"
-          >
-            <GitFork className="w-3.5 h-3.5" />
-            Full tree
           </button>
         </div>
       </div>

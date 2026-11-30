@@ -1,196 +1,114 @@
-# Interactive Family Tree & Generations
+# Interactive Family Tree — Five-Generation Focus
 
-Status: updated 2026-11-27 with the Focus-first view.
+Status: updated 2026-11-30.
 
-## Hierarchical layout
+## One primary experience
 
-The tree is a family-unit hierarchy, not a flat generation list:
+The Interactive Tree is now a single Focus-centered experience.
 
-- Spouses are placed side by side.
-- Their children are centered beneath the couple.
-- Each child couple becomes its own unit and continues the hierarchy.
-- Multiple root branches are laid out left to right.
-- Disconnected members keep their own generation row.
-- Couples that span generations are placed on the younger partner's row so
-  parent and child rows cannot collide.
-- Invalid spouse links (direct parent/child, in-laws, or a gap of more than one
-  generation) are not drawn and do not form a couple unit. One definite
-  parent-in-law spouse row was removed from the database; the rest are only
-  suppressed visually pending review.
+Removed from the UI:
 
-Generation focus keeps the selected generation **plus its direct parents,
-children, and spouses**, one hop only. This preserves the connecting lines
-without rendering every unrelated generation.
+- The separate **Focus / Tree / List** mode tabs.
+- The generation selector and `GenerationBar`.
+- The full-tree generation overview.
 
-## Generation calculation
+The remaining controls are:
 
-Generation numbers are recalculated from parent/child relationships in
-`src/utils/generations.ts`. Stored `generation_level` values are used as the
-starting point for disconnected people, then parent links push children below
-their parents. This keeps the UI correct even if imported levels drift.
+- Search any family member.
+- Zoom in / out.
+- Fit view.
+- Center the focused person.
+- Home person.
+- Expand / collapse one ancestor or descendant generation.
 
-The tree selector labels generations relative to the currently selected root:
+## Five-generation display window
 
-- `Root generation` — the selected person's own generation
-- `Parents`, `Grandparents`, `Great-grandparents`, …
-- `Children`, `Grandchildren`, `Great-grandchildren`, …
+The tree shows a maximum of **five consecutive effective generations** around
+the focused person.
 
-Clicking a member makes them the root for generation labels and highlights
-their ancestors and descendants. The **All Generations** option returns to the
-complete tree.
+- Default home person: **Darvesh Mohammed**.
+- Default window for Darvesh: **Generations 1–5**.
+- If another person is focused, the window shifts around that person. For
+  example, focusing a Generation 8 person shows Generations 6–10.
+- Generations are calculated from actual parent-child records, not hardcoded
+  member levels.
+- The window is a **display rule only**. No member or relationship is deleted.
+- Everyone outside the window remains stored in Supabase, searchable, and
+  available to the Relationship Explorer.
 
-## Selector and navigation
+The visible branch is centered on the focused person, not every unrelated
+member in those five generations.
 
-`GenerationBar` sits above the tree and provides:
+## Default Home Person
 
-- All Generations
-- Every generation with its relative label and member count
-- Previous / next generation buttons
-- An **All** reset when a generation is focused
-- Current root person and visible/total counts
+`findConfiguredHomePerson` resolves the configured home by stable name:
 
-For families over 50 people, the tree opens in Focus view. The full Tree view
-remains one click away and uses the generation selector; families over 250
-people still open the Tree view focused on the root generation.
+- Exact `Darvesh Mohammed` name.
+- Prefers the recorded Generation 1 match.
+- If the name is missing or ambiguous, the tree does **not** silently choose a
+  different person. It shows:
 
-## Focus view
+> “Darvesh Mohammed” was not found in this family. Use the search above to
+> choose a family member.
 
-Families with more than 50 people open in **Focus** view by default.
+The Home button returns to the configured home. Selecting another person
+changes only the current focus; it does not rewrite the configured home.
 
-Focus shows the focused person with:
+The home person is resolved fresh from the current family records on each load.
+No family member or relationship is modified, and no browser preference is used
+to override Darvesh.
 
-- recorded parents above,
-- recorded spouse(s) beside them,
-- siblings in the same generation,
-- recorded children below.
+## Person-centered interaction
 
-The focus person is centered and selected. Search changes the focused person
-without opening the profile drawer; clicking a card still opens the profile.
-**Center** returns the focused person to the middle of the viewport.
+- Clicking a person makes them the focus and opens their profile drawer.
+- Search changes the focus and centers the person without opening the drawer.
+- Parents are placed above, siblings alongside, spouse(s) beside, and children
+  below.
+- The selected person is highlighted and centered.
+- Expanding ancestors or descendants recalculates the visible layout.
+- Collapse buttons hide one additional generation at a time.
+- Expansion stops at the five-generation window and shows a
+  **Five-generation limit** indicator when deeper records exist.
 
-Ancestors and descendants expand **one generation per click**:
+## Layout and data accuracy
 
-- `Show grandparents`
-- `Show great-grandparents`, and deeper
-- `Show grandchildren`
-- `Show great-grandchildren`, and deeper
+The tree still uses the family-unit layout:
 
-The Focus bar reports the recorded counts for parents, spouses, siblings and
-children. It explicitly says **No recorded ancestors/descendants** when the
-records do not exist. Expanding a branch fits the newly visible branch while
-preserving a readable minimum zoom. **Fit** is available for an explicit
-full-branch fit. **Full tree** switches to Tree view with **All Generations**
-selected; the Tree tab keeps the focused generation for a more manageable
-context view.
+- Spouses side by side.
+- Children beneath their parent unit.
+- Multiple roots handled dynamically.
+- No fixed member coordinates.
+- No invented relationships.
 
-### Home Person and remembered focus
-
-- **Set home** stores the current focus person as the user's Home Person for
-  that family.
-- **Home** returns directly to that person from anywhere in Focus view.
-- The current Home Person shows a **HOME** badge in the Focus bar.
-- The last focused person is remembered across reloads.
-- Resolution order on reopening: selected person → remembered last focus →
-  Home Person → founder/root.
-- Preferences are per **user + family** and stored only in browser
-  `localStorage`. They are UI preferences, not Supabase records.
-- Viewer-role users can set a Home Person locally; this does not modify family
-  data or bypass RLS.
-- Invalid or deleted stored person IDs are cleared automatically.
-- On desktop/mobile viewport resize, Focus re-centers the focus person at a
-  responsive readable zoom instead of leaving the canvas off-screen.
-
-## View modes
-
-The tree exposes three views:
-
-- **Focus** — immediate family plus one-generation branch expansion.
-- **Tree** — hierarchical family-unit canvas with the generation selector.
-- **List** — searchable directory of the selected generation or all people.
-
-The former Ancestors and Descendants view tabs remain removed; selecting a
-person still highlights their lineage as part of the tree.
-
-## Tree interactions
-
-- Zoom in/out, wheel zoom, pinch zoom, fit-to-screen, reset zoom
-- Drag to pan on desktop and mobile
-- Click a card to open the profile drawer
-- Expand/collapse a branch; collapsing hides all descendant cards and their
-  connecting lines
-- Search by name; selecting a result focuses/centers that person. In Tree view
-  it switches to the person's generation.
-- In Focus view, search changes the focus person without opening the profile
-  drawer; clicking a person card still opens the drawer.
-- Selected person's ancestors and descendants are highlighted
-- **View on Family Tree** from the Relationship Explorer focuses a generation
-  spanning the calculated path and marks every path node on the tree
-- Parent, spouse, adoptive, and step relationships are drawn from the database
-- Invalid/self relationships and duplicate edges are ignored
-- Generation filtering uses effective calculated levels, not hardcoded values
-
-## Profile photos
-
-Admins can upload a profile photo from the device in the Add/Edit Member
-dialog. The image is stored in the private `family-photos` bucket and rendered
-through signed URLs (`FamilyImage`). Deleting a person also removes their stored
-profile photo on a best-effort basis.
-
-Viewers can open and view profiles but cannot add, edit, delete, upload, or
-change relationships.
+All parent, adoptive, step, spouse, and partner edges come from the same
+Supabase records used by the Relationship Explorer.
 
 ## Large-tree behavior
 
-- The full 675-member tree renders without overlap and without horizontal page
-  overflow.
-- Focus view defaults to a small immediate-family subgraph; the full graph is
-  only rendered when the user chooses Tree view.
-- Automatic focus expansion keeps a readable minimum zoom (0.55); explicit Fit
-  can go to 0.35 to show the complete expanded branch.
-- Selected generations are vertically and horizontally pannable at a readable
-  minimum zoom (0.6); All Generations fits the whole canvas (minimum 0.35).
-- Cards are laid out by relationship generation, never alphabetical or age
-  order.
+- The 675-member family never renders all members by default.
+- Darvesh’s branch opens with immediate family; descendants expand one
+  generation per click up to the five-generation cap.
+- Explicit **Fit** can shrink the visible branch to show all currently expanded
+  cards.
+- The tree re-centers the focused card when the viewport/orientation changes.
+- All members beyond the visible window remain preserved for search and
+  relationship calculations.
 
 ## Verification
 
-- 43 cards in Generation 1, 2 in Generation 2, 11 in Generation 3 — no overlaps
-- Generation 2 focus shows 12 cards: the selected members, their parents,
-  children, and direct spouses, with parents above children
-- Collapsing Darvesh's branch removes his descendants from the visible count
-- Search for a Generation 7 member switches the selector to Generation 7
-- All Generations shows 675 cards with **zero overlaps** and no console errors
-- Profile photo upload, signed-URL display, and deletion cleanup verified
-- Focus view opens the 675-person family on 3 immediate-family cards, no
-  horizontal page overflow, at 85% zoom
-- `Show grandchildren` reveals 12 cards and auto-fits to 55%; explicit **Fit**
-  shows all 12 inside the viewport at 35%
-- Search for Badar focuses 6 cards without opening the profile drawer; ancestor
-  expansion adds 2 grandparents for 8 cards
-- Mobile 390px: Focus bar wraps, canvas is pannable, and page width remains
-  390px
-- Viewer can use Focus; no Add Member or User Management controls
-- Focus tree tests: 10/10 passing
-- Tree preference tests: 5/5 passing
-- Home/last-focus persistence verified across full page reloads:
-  - Set Badar as Home, focus Maher, reload → Maher remains focused
-  - Click Home → Badar; reload → Badar is the default focus
-  - Home and last-focus keys are isolated per user and family
-- Production verification:
-  - Badar set as Home, Maher focused, reload → Maher restored
-  - Home → Badar, reload → Badar restored with HOME badge
-  - Viewer has separate preferences and no Admin controls
-  - Mobile 390px re-centers the focused card fully inside the viewport at 65%
-  - Zero console errors
-- Production smoke test at `https://tiesora-alpha.vercel.app`:
-  - Focus opens 3 cards at 85% with the focus person selected
-  - `Show grandchildren` reaches 12 cards at 55%; Fit shows all 12 at 35%
-  - Search for Badar focuses 6 cards without opening the drawer; ancestor
-    expansion reaches 8
-  - Full tree shows 675 cards at 35% with the generation selector
-  - Relationship Explorer → View on Family Tree switches to Tree view,
-    Generation 2, with all 3 path cards highlighted
-  - Viewer can use Focus; no Admin write controls
-  - Zero console errors
-- Mobile 390px: generation bar, canvas, and bottom navigation fit without page
-  overflow
+- Focus tree tests: **16/16 passing**.
+- Relationship engine tests: **36/36 passing**.
+- Data mapper tests: **30/30 passing**.
+- Combined suite: **82/82 passing**.
+- Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
+- No visible Tree / Focus / List mode tabs.
+- No generation selector.
+- Expanding Darvesh’s descendants reaches Generation 5 and stops there.
+- Searching Badar recalculates the window to Generations 6–10; ancestor
+  expansion shows grandparents and stops at the recorded/window limit.
+- Home returns to Darvesh.
+- Relationship Explorer → View on Family Tree focuses the path source and
+  highlights the path nodes within the five-generation window.
+- Mobile 390px: focused card remains fully visible at a responsive zoom; no
+  page-width overflow.
+- Browser console: zero errors.

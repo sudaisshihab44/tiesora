@@ -6,13 +6,10 @@ import {
   RotateCcw,
   Search,
   Plus,
-  GitFork,
-  Crosshair,
-  List,
   X,
   FileUp,
 } from 'lucide-react';
-import { TreeViewMode, FamilyPerson } from '../../types';
+import { FamilyPerson } from '../../types';
 import { MemberAvatar } from '../common/MemberAvatar';
 
 interface TreeControlsProps {
@@ -25,8 +22,6 @@ interface TreeControlsProps {
   onSearchChange: (q: string) => void;
   people: FamilyPerson[];
   onSelectPerson: (person: FamilyPerson) => void;
-  viewMode: TreeViewMode;
-  onViewModeChange: (mode: TreeViewMode) => void;
   onAddNewMember?: () => void;
   onImportFamilyTree?: () => void;
 }
@@ -41,8 +36,6 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   onSearchChange,
   people,
   onSelectPerson,
-  viewMode,
-  onViewModeChange,
   onAddNewMember,
   onImportFamilyTree,
 }) => {
@@ -58,48 +51,8 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   return (
     /* Two rows on mobile, single row on desktop */
     <div className="absolute top-2 left-2 right-2 z-20 flex flex-col sm:flex-row sm:items-start gap-2 pointer-events-none">
-      {/* ── Row 1: View Modes + Search ── */}
+      {/* Search + navigation controls */}
       <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto bg-white/95 backdrop-blur-md px-2 py-1.5 rounded-xl border border-stone-200/80 shadow-sm flex-1 min-w-0">
-        {/* View mode buttons — scrollable on very small screens */}
-        <div className="flex items-center gap-0.5 bg-stone-100/80 p-0.5 rounded-lg text-xs font-medium overflow-x-auto shrink-0">
-          <button
-            onClick={() => onViewModeChange('focus')}
-            className={`px-2 py-1.5 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap ${
-              viewMode === 'focus'
-                ? 'bg-white text-emerald-900 shadow-xs font-semibold'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-            title="Focused family view"
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Focus</span>
-          </button>
-          <button
-            onClick={() => onViewModeChange('tree')}
-            className={`px-2 py-1.5 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap ${
-              viewMode === 'tree'
-                ? 'bg-white text-emerald-900 shadow-xs font-semibold'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-            title="Full tree canvas"
-          >
-            <GitFork className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tree</span>
-          </button>
-          <button
-            onClick={() => onViewModeChange('list')}
-            className={`px-2 py-1.5 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap ${
-              viewMode === 'list'
-                ? 'bg-white text-emerald-900 shadow-xs font-semibold'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-            title="Directory list"
-          >
-            <List className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">List</span>
-          </button>
-        </div>
-
         {/* Search */}
         <div className="relative min-w-0 flex-1">
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs w-full focus-within:border-emerald-700 transition-all">
