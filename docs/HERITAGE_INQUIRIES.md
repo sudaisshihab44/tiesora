@@ -362,6 +362,17 @@ These are data issues, not assistant bugs:
 
 The assistant must not fill those gaps with guesses.
 
+## Production verification
+
+- Production URL: `https://tiesora-alpha.vercel.app`
+- App commit: `69ccdab`
+- API function: `POST /api/family-inquiries`
+- Groq summary: enabled and validated
+- Viewer access: **200**
+- Random family: **403**
+- No bearer token: **401**
+- Desktop and 390px mobile: no horizontal overflow, no literal Markdown
+
 ## Operations
 
 Rebuild the API bundle:
@@ -369,7 +380,6 @@ Rebuild the API bundle:
 ```bash
 node scripts/build-api.mjs
 ```
-
 Run the full suite:
 
 ```bash
