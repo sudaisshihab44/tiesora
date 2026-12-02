@@ -151,6 +151,7 @@ export const Header: React.FC<HeaderProps> = ({
         {onOpenAssistant && (
           <button
             onClick={onOpenAssistant}
+            aria-label="Ask Assistant"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300/80 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-950 text-xs font-semibold transition-all whitespace-nowrap shrink-0 shadow-2xs"
             title="Ask anything about family relationships or history"
           >

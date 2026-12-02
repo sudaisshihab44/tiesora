@@ -73,9 +73,11 @@ RLS-scoped query. As an anonymous caller, `families` correctly returns
 
 ## Tests
 
-`npm.cmd test` runs 47 tests:
+`npm.cmd test` runs 114 tests:
 
-- 17 relationship-engine tests
+- 39 relationship-engine tests (`src/utils/relationshipEngine.test.ts`)
+- 16 focus-tree tests (`src/utils/focusTree.test.ts`)
+- 29 Heritage Inquiries tests (`src/utils/assistantEngine.test.ts`)
 - 30 data-mapper tests (`src/services/db/mappers.test.ts`)
 
 The mapper tests cover date normalisation, `'child'` edge swapping, nullable

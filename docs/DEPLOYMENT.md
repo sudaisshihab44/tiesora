@@ -1,6 +1,6 @@
 # Deployment Guide
 
-Status: current as of 2026-11-23.
+Status: current as of 2026-12-02.
 
 ## Current production deployment
 
@@ -32,29 +32,56 @@ with the GitHub account that owns the repository.
 
 - **Frontend**: Vite/React build on Vercel.
 - **Database/Auth/Storage**: Supabase, protected by RLS.
-- **AI extraction**: Supabase Edge Function `extract-family-pdf` (never called
-  directly from the browser with provider keys).
+- **Heritage Inquiries AI**: Vercel serverless function
+  `api/family-inquiries.js`, built from `server/family-inquiries.ts` by
+  `scripts/build-api.mjs`. It uses the caller's Supabase JWT and RLS-scoped
+  reads, then optionally calls Groq for a grounding-checked summary.
+- **PDF import AI extraction**: Supabase Edge Function `extract-family-pdf`
+  (never called directly from the browser with provider keys).
 - **Source of truth**: Supabase. `localStorage` is only used for UI preferences
-  and local demo sessions.
+  and local demo sessions. Heritage chat history is session-scoped in
+  `sessionStorage`.
 
 ## Vercel
 
 1. Push the repository to GitHub.
 2. Import the project in Vercel. Framework preset: Vite.
-3. Build command `npm run build`, output directory `dist`.
-4. Add environment variables (browser-safe only):
+3. Build command `npm run build` (runs `scripts/build-api.mjs` before Vite),
+   output directory `dist`.
+4. Add environment variables:
 
-```
+```text
+# Browser-safe
 VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_ANON_KEY=<anon-or-publishable-key>
 VITE_APP_URL=https://<your-domain>
+
+# Server-only — never prefix these with VITE_
+GROQ_API_KEY=<groq-key>
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-Do **not** add `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY`
-to Vercel's `VITE_*` environment. Provider keys belong in Supabase Edge
-Function secrets.
+The serverless route accepts `SUPABASE_URL` / `SUPABASE_ANON_KEY` too, but the
+existing `VITE_*` values are used as server-side fallbacks. Do **not** add
+`SUPABASE_SERVICE_ROLE_KEY` to Vercel. The service-role key is never used by the
+app or the chat function.
 
-5. Deploy.
+5. Deploy. The generated `api/family-inquiries.js` must be present in the
+   uploaded deployment. Run `npm run build` locally before a manual
+   `npx vercel deploy` if the generated file has not been committed.
+
+6. Verify the function:
+
+```bash
+curl -i -X POST https://<your-domain>/api/family-inquiries \
+  -H "Authorization: Bearer <supabase-access-token>" \
+  -H "Content-Type: application/json" \
+  --data '{"question":"Who are Darvesh Mohammed'\''s children?","familyId":"<family-uuid>","context":{}}'
+```
+
+A valid request returns `200` with `status`, `text`, `citedIds`, and
+`aiAvailable`. Missing auth returns `401`; a family the caller cannot access
+returns `403`.
 
 ## Supabase
 
@@ -90,7 +117,16 @@ See `docs/EDGE_FUNCTION.md` for details.
 7. As admin, add a member with a photo, replace it, then remove it; confirm
    one storage object at a time and no orphaned file afterwards.
 8. As viewer, confirm the photo is visible but no add/edit/remove controls exist.
-9. Confirm `npm run lint`, `npm run test`, and `npm run build` pass.
+9. Open **Ask Assistant** as admin: ask "How is Darvesh Mohammed related to
+   Abdul Hayath?", confirm `Grandfather → Grandson`, the full path, and the
+   AI-assisted summary badge. As viewer, confirm the same answer is read-only.
+10. Ask "How is Aftab Khan related to Ziaulla Khan?" and confirm the answer
+    explains missing records without claiming they are unrelated.
+11. At 390px width, confirm suggestion chips wrap and the page has no horizontal
+    overflow.
+12. Confirm `npm run lint`, `npm run test`, and `npm run build` pass.
+13. Confirm `/api/family-inquiries` returns 200 for an authorized member, 401
+    without a bearer token, and 403 for a family the caller cannot access.
 
 ## Notes
 

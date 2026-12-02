@@ -10,8 +10,10 @@ Tiesora is a modern, beautifully designed family tree application that helps you
 
 - **Interactive Family Tree** — Darvesh-default five-generation window, person-centered
   focus, search, zoom/pan, expand/collapse, and profile photos
-- **Relationship Explorer** — Discover complex relationships between any two family members
-- **Memory Timeline** — Upload and organize family photos and stories
+- **Relationship Explorer** - Discover complex relationships between any two family members
+- **Heritage Inquiries** - Grounded AI family historian for relationships, relatives,
+  common ancestors, profiles, generations, memories, and follow-ups
+- **Memory Timeline** - Upload and organize family photos and stories
 - **Event Calendar** — Track birthdays, anniversaries, and reunions
 - **PDF Import** — AI-powered extraction of family data from genealogy documents
 - **Collaboration** — Invite family members with admin or viewer roles
@@ -26,7 +28,7 @@ Tiesora is a modern, beautifully designed family tree application that helps you
 - **Styling**: Tailwind CSS 4 + Motion animations
 - **Authentication**: Supabase Auth
 - **Database**: Supabase (PostgreSQL with RLS)
-- **AI**: Gemini (primary) + Groq fallback, called through a Supabase Edge Function
+- **AI**: Groq for Heritage Inquiries through a secure Vercel function; Gemini/Groq for PDF import through a Supabase Edge Function
 - **File Storage**: Supabase Storage
 - **Deployment**: Vercel
 
@@ -159,6 +161,10 @@ In Vercel Dashboard → Settings → Environment Variables, add:
 VITE_SUPABASE_URL=your_supabase_url
 VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
 VITE_APP_URL=https://your-domain.vercel.app
+
+# Server-only — never prefix these with VITE_
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
 5. **Deploy**
@@ -286,6 +292,7 @@ real and should be fixed before deploying.
 
 - [Setup](docs/SETUP.md) — local environment, migrations, Edge secrets
 - [Authentication & invitations](docs/AUTH.md)
+- [Heritage Inquiries](docs/HERITAGE_INQUIRIES.md)
 - [PDF import](docs/PDF_IMPORT.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Edge Function](docs/EDGE_FUNCTION.md)

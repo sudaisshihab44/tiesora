@@ -517,6 +517,12 @@ export default function App() {
     setCurrentTab('relationships');
   };
 
+  const handleExploreRelationshipPair = (personAId: string, personBId: string) => {
+    setRelExplorerPair({ aId: personAId, bId: personBId });
+    setIsProfileDrawerOpen(false);
+    setCurrentTab('relationships');
+  };
+
   const handleJumpToTreeWithHighlight = (pathNodeIds: string[]) => {
     setCurrentTab('tree');
     setTreePathHighlightIds(pathNodeIds);
@@ -1084,8 +1090,11 @@ export default function App() {
         memories={memories}
         events={events}
         family={currentFamily}
+        currentUser={currentUser}
         onSelectPerson={handleSelectPerson}
         onExploreRelationship={handleExploreRelationship}
+        onExploreRelationshipPair={handleExploreRelationshipPair}
+        onJumpToTreeWithHighlight={handleJumpToTreeWithHighlight}
         onNavigate={setCurrentTab}
       />
     </div>

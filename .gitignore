@@ -10,3 +10,6 @@ coverage/
 !.env.example
 supabase/.temp/
 supabase/.branches/
+
+.vercel
+.env*

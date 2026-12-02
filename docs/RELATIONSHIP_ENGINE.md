@@ -4,8 +4,9 @@ Status: implemented 2026-11-23.
 
 ## Audit of the existing system
 
-The Interactive Tree and Relationship Explorer already shared the same Supabase
-tables. No duplicate relationship system or second table was created.
+The Interactive Tree, Relationship Explorer, and Heritage Inquiries share the same
+Supabase tables and the same relationship calculation engine. No duplicate
+relationship system or second table was created.
 
 | Item | Recorded value |
 |---|---|
@@ -134,8 +135,9 @@ the capture run reported zero console errors.
 
 - Relationship engine tests: **39/39 passing**.
 - Focus tree tests: **16/16 passing**.
+- Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **85/85 passing**.
+- Combined suite: **114/114 passing**.
 - Real-data scenarios verified:
   - Father/son
   - Grandfather/grandson

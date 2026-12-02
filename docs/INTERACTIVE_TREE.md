@@ -102,8 +102,9 @@ Supabase records used by the Relationship Explorer.
 
 - Focus tree tests: **16/16 passing**.
 - Relationship engine tests: **39/39 passing**.
+- Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **85/85 passing**.
+- Combined suite: **114/114 passing**.
 - Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
