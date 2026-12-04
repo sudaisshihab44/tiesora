@@ -8,7 +8,7 @@ Status: current as of 2026-12-02.
 |---|---|
 | Public URL | `https://tiesora-alpha.vercel.app` |
 | Vercel scope/project | `ahad-4e44/tiesora` |
-| Production app commit | `dafe8f5` |
+| Production app commit | `2b314ea` |
 | Deployment protection | Disabled for this project |
 | Supabase Site URL | `https://tiesora-alpha.vercel.app/` |
 

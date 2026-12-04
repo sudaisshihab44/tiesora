@@ -365,7 +365,7 @@ The assistant must not fill those gaps with guesses.
 ## Production verification
 
 - Production URL: `https://tiesora-alpha.vercel.app`
-- App commit: `dafe8f5`
+- App commit: `2b314ea`
 - API function: `POST /api/family-inquiries`
 - Groq summary: enabled and validated
 - Viewer access: **200**
