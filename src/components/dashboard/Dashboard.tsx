@@ -2,6 +2,7 @@ import React from 'react';
 import { FamilyImage } from '../common/FamilyImage';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { calculateRelationship } from '../../utils/relationshipEngine';
+import { TREE_GENERATION_END } from '../../utils/focusTree';
 import { toRoman } from '../../utils/roman';
 import {
   Family,
@@ -57,6 +58,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onInviteRelative,
 }) => {
   const maxGen = people.reduce((max, p) => Math.max(max, p.generation_level || 1), 1);
+  const treeMaxGen = Math.min(TREE_GENERATION_END, maxGen);
   const pendingRequests = changeRequests.filter(cr => cr.status === 'pending');
   const livingPeopleWithBirthdays = people
     .filter(p => p.living_status === 'living' && p.birth_date)
@@ -127,7 +129,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: 'Members', value: people.length, sub: `${marriages.length} marriages`, icon: Users, tab: 'tree' },
-          { label: 'Generations', value: maxGen, sub: `Gen I through ${toRoman(maxGen)}`, icon: Layers, tab: 'tree' },
+          { label: 'Tree generations', value: treeMaxGen, sub: `Gen I through ${toRoman(treeMaxGen)} · tree view`, icon: Layers, tab: 'tree' },
           { label: 'Memories', value: memories.length, sub: 'Photos & stories', icon: Camera, tab: 'memories' },
           { label: 'Events', value: events.length, sub: 'Upcoming milestones', icon: Calendar, tab: 'events' },
         ].map(({ label, value, sub, icon: Icon, tab }) => (

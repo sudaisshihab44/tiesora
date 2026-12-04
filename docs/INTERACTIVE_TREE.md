@@ -114,6 +114,8 @@ Supabase records used by the Relationship Explorer.
 - Data mapper tests: **30/30 passing**.
 - Combined suite: **115/115 passing**.
 - Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
+- Dashboard stat card reports **Tree generations 5 · Gen I–V**, not the stored
+  maximum of 10.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
 - Maximum visible card generation is **5**.
