@@ -38,6 +38,8 @@ with the GitHub account that owns the repository.
   reads, then optionally calls Groq for a grounding-checked summary.
 - **PDF import AI extraction**: Supabase Edge Function `extract-family-pdf`
   (never called directly from the browser with provider keys).
+- **Supabase keep-alive**: Vercel Cron calls `/api/keepalive` daily at 06:00 UTC.
+  It performs one small anon-key/RLS PostgREST query; see `docs/KEEPALIVE.md`.
 - **Source of truth**: Supabase. `localStorage` is only used for UI preferences
   and local demo sessions. Heritage chat history is session-scoped in
   `sessionStorage`.
@@ -59,6 +61,7 @@ VITE_APP_URL=https://<your-domain>
 # Server-only — never prefix these with VITE_
 GROQ_API_KEY=<groq-key>
 GROQ_MODEL=openai/gpt-oss-120b
+CRON_SECRET=<random-secret-used-by-vercel-cron>
 ```
 
 The serverless route accepts `SUPABASE_URL` / `SUPABASE_ANON_KEY` too, but the
@@ -127,6 +130,12 @@ See `docs/EDGE_FUNCTION.md` for details.
 12. Confirm `npm run lint`, `npm run test`, and `npm run build` pass.
 13. Confirm `/api/family-inquiries` returns 200 for an authorized member, 401
     without a bearer token, and 403 for a family the caller cannot access.
+14. Confirm the Supabase keep-alive cron is registered:
+    `npx vercel crons list --project tiesora --scope ahad-4e44`.
+15. Trigger it with
+    `npx vercel crons run /api/keepalive --project tiesora --scope ahad-4e44`
+    and confirm the log contains `[keepalive] Supabase query succeeded 200`.
+16. Call `/api/keepalive` without the cron secret and confirm it returns `401`.
 
 ## Notes
 

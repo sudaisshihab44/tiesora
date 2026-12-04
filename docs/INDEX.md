@@ -15,6 +15,7 @@ Canonical docs (start here):
 | `docs/EMAIL_SMTP.md` | Email verification and password-reset delivery |
 | `docs/PDF_IMPORT.md` | Import pipeline, provider chain, limits, diagnostics |
 | `docs/DEPLOYMENT.md` | Vercel + Supabase production deployment |
+| `docs/KEEPALIVE.md` | Daily secured Vercel cron that keeps Supabase active |
 | `docs/EDGE_FUNCTION.md` | Edge Function deployment and secrets |
 | `docs/DATA_LAYER.md` | Typed Supabase data layer conventions |
 

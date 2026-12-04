@@ -295,6 +295,7 @@ real and should be fixed before deploying.
 - [Heritage Inquiries](docs/HERITAGE_INQUIRIES.md)
 - [PDF import](docs/PDF_IMPORT.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Supabase keep-alive cron](docs/KEEPALIVE.md)
 - [Edge Function](docs/EDGE_FUNCTION.md)
 - [Data layer](docs/DATA_LAYER.md)
 - [Implementation history](docs/BASELINE.md) and `docs/PHASE_*.md`
