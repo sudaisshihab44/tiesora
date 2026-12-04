@@ -1,6 +1,6 @@
 # Interactive Family Tree — Five-Generation Focus
 
-Status: updated 2026-11-30.
+Status: updated 2026-12-04.
 
 ## One primary experience
 
@@ -14,30 +14,32 @@ Removed from the UI:
 
 The remaining controls are:
 
-- Search any family member.
+- Search any member recorded in **Generations 1–5**.
 - Zoom in / out.
 - Fit view.
 - Center the focused person.
 - Home person.
 - Expand / collapse one ancestor or descendant generation.
 
-## Five-generation display window
+## Fixed Generations 1–5 tree
 
-The tree shows a maximum of **five consecutive effective generations** around
-the focused person.
+The Interactive Tree is now fixed to **Generations 1–5**. It no longer shifts
+to later windows such as Generations 5–9 or 6–10.
 
 - Default home person: **Darvesh Mohammed**.
-- Default window for Darvesh: **Generations 1–5**.
-- If another person is focused, the window shifts around that person. For
-  example, focusing a Generation 8 person shows Generations 6–10.
-- Generations are calculated from actual parent-child records, not hardcoded
-  member levels.
+- Visible range: **Generations 1–5**.
+- A focus inside Generations 1–5 shows ancestors above and descendants below,
+  capped at Generation 5.
+- Focusing a Generation 5 member shows their ancestors but no later descendants.
+- Search is limited to Generations 1–5 so the tree cannot jump outside its fixed
+  range.
+- Generations 6–10 are **not rendered in this tree**.
+- Those later generations remain stored in Supabase and are still available to
+  profiles, the Relationship Explorer, and Heritage Inquiries.
 - The window is a **display rule only**. No member or relationship is deleted.
-- Everyone outside the window remains stored in Supabase, searchable, and
-  available to the Relationship Explorer.
 
-The visible branch is centered on the focused person, not every unrelated
-member in those five generations.
+The visible branch is fitted and centered in the canvas. The **center** control
+can re-center the selected person, and **Fit** can show the whole visible branch.
 
 ## Default Home Person
 
@@ -61,15 +63,20 @@ to override Darvesh.
 ## Person-centered interaction
 
 - Clicking a person makes them the focus and opens their profile drawer.
-- Search changes the focus and centers the person without opening the drawer.
+- Search changes the focus and fits the Generations 1–5 branch without opening
+  the drawer.
 - Parents are placed above, siblings alongside, spouse(s) beside, and children
   below.
-- The selected person is highlighted and centered.
-- A new focus fills the entire available five-generation window: ancestors
-  above, siblings alongside, spouse(s) beside, and children/descendants below.
+- The selected person is highlighted.
+- A new focus fills the available Generations 1–5 branch: ancestors above,
+  siblings alongside, spouse(s) beside, and children/descendants below, capped
+  at Generation 5.
 - Collapse hides one additional generation at a time; expand restores it.
-- Expansion stops at the five-generation window and shows a
-  **Five-generation limit** indicator when deeper records exist.
+- Expansion stops at Generation 5.
+- Panning, cursor-anchored wheel zoom, pinch zoom, and programmatic centering
+  use a smooth transform transition.
+- Cards and connector layers are memoized so pan/zoom does not rebuild the whole
+  tree on every frame.
 
 ## Layout and data accuracy
 
@@ -87,33 +94,42 @@ Supabase records used by the Relationship Explorer.
 ## Large-tree behavior
 
 - The 675-member family never renders all members by default.
-- A focused person opens with the complete recorded five-generation branch, so
+- Only Generations 1–5 are eligible for the tree.
+- A focused person opens with the complete recorded branch inside that range, so
   parents and grandparents are not dropped when children are shown.
-- Darvesh’s full Generation 1–5 branch opens at 55%; descendants are capped at
-  Generation 5.
+- Darvesh’s full Generation 1–5 branch opens at a readable **55%** minimum zoom
+  and is fitted/centered in the canvas.
 - Collapse reduces the visible branch one generation at a time.
-- Explicit **Fit** can shrink the visible branch to show all currently visible
-  cards.
-- The tree re-centers the focused card when the viewport/orientation changes.
-- All members beyond the visible window remain preserved for search and
-  relationship calculations.
+- Explicit **Fit** can shrink the visible branch further to show all currently
+  visible cards.
+- The tree re-fits and centers when the viewport or mobile orientation changes.
+- All members beyond Generation 5 remain preserved for profiles, search outside
+  the tree, relationship calculations, and Heritage Inquiries.
 
 ## Verification
 
-- Focus tree tests: **16/16 passing**.
+- Focus tree tests: **17/17 passing**.
 - Relationship engine tests: **39/39 passing**.
 - Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **114/114 passing**.
+- Combined suite: **115/115 passing**.
 - Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
-- Expanding Darvesh’s descendants reaches Generation 5; maximum visible card generation is 5.
-- Searching Badar recalculates the window to Generations 6–10; both parents/grandparents and children/descendants are shown within the window.
-- Clicking **Safdar Hussain** (Generation 7) shows all 13 relevant cards: both parents, five siblings, spouse, and four children. The selected card and parent/child connectors remain visible.
-- Production check: Darvesh's full branch renders **27 cards / 27 unique member IDs**; Safdar renders **13 cards / 13 unique member IDs**. No duplicate nodes.
+- Maximum visible card generation is **5**.
+- Production check: Darvesh's fixed branch renders **27 cards / 27 unique member
+  IDs**, all within Generations 1–5.
+- Searching a Generation 6+ member such as Safdar Hussain shows **No matching
+  member in Generations 1–5** and does not shift the tree window.
+- Focusing Abdul Hayath shows six connected cards within Generations 1–3,
+  fitted and centered.
 - Home returns to Darvesh; reloading the app starts at Darvesh again.
-- Relationship Explorer → View on Family Tree focuses the path source and highlights the path nodes within the five-generation window.
-- Mobile 390px: focused card remains fully visible at 65%; no page-width overflow.
+- Relationship Explorer → View on Family Tree focuses the path source and
+  highlights only path nodes within Generations 1–5.
+- Mobile 390px: no page-width overflow and no horizontal scroller in the tree.
+  The focused card is centered horizontally at 65% zoom and sits slightly above
+  the vertical center so the next generation remains visible.
+- Cursor-anchored wheel zoom keeps the point under the pointer stable.
+- Drag panning, wheel zoom, and focus transitions run without console errors.
 - Viewer can use the tree; no Add Member or User Management controls.
 - Browser console: zero errors.

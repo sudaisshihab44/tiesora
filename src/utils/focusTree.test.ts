@@ -219,19 +219,19 @@ export function runFocusTreeTestSuite(): {
   {
     const levels = Array.from({ length: 10 }, (_, index) => index + 1);
     const homeWindow = computeGenerationWindow(1, levels);
-    const middleWindow = computeGenerationWindow(5, levels);
+    const middleWindow = computeGenerationWindow(3, levels);
     const lateWindow = computeGenerationWindow(8, levels);
     results.push({
-      title: 'Five-generation window follows the focus generation',
-      expected: '1-5 / 3-7 / 6-10',
+      title: 'Tree window is fixed to Generations 1–5',
+      expected: '1-5 / 1-5 / 1-5',
       actual: `${homeWindow.start}-${homeWindow.end} / ${middleWindow.start}-${middleWindow.end} / ${lateWindow.start}-${lateWindow.end}`,
       passed:
         homeWindow.start === 1 &&
         homeWindow.end === 5 &&
-        middleWindow.start === 3 &&
-        middleWindow.end === 7 &&
-        lateWindow.start === 6 &&
-        lateWindow.end === 10,
+        middleWindow.start === 1 &&
+        middleWindow.end === 5 &&
+        lateWindow.start === 1 &&
+        lateWindow.end === 5,
     });
     results.push({
       title: 'Window limits for Darvesh root',
@@ -248,6 +248,14 @@ export function runFocusTreeTestSuite(): {
         middleWindow.ancestorLimit === 2 &&
         middleWindow.descendantLimit === 2,
     });
+    results.push({
+      title: 'A focus beyond Generation 5 is clamped to the fixed tree limit',
+      expected: '4 ancestors / 0 descendants',
+      actual: `${lateWindow.ancestorLimit} / ${lateWindow.descendantLimit}`,
+      passed:
+        lateWindow.ancestorLimit === 4 &&
+        lateWindow.descendantLimit === 0,
+    });
   }
 
   {
@@ -255,9 +263,13 @@ export function runFocusTreeTestSuite(): {
     const window = computeGenerationWindow(2, levels);
     results.push({
       title: 'Small families use their available generation range',
-      expected: '1-3',
-      actual: `${window.start}-${window.end}`,
-      passed: window.start === 1 && window.end === 3,
+      expected: '1-3 / 1 ancestor / 1 descendant',
+      actual: `${window.start}-${window.end} / ${window.ancestorLimit} / ${window.descendantLimit}`,
+      passed:
+        window.start === 1 &&
+        window.end === 3 &&
+        window.ancestorLimit === 1 &&
+        window.descendantLimit === 1,
     });
   }
 

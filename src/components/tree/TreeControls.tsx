@@ -42,10 +42,12 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
 
   const filteredPeople = searchQuery.trim()
-    ? people.filter(p =>
-        p.display_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.full_name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+    ? people
+        .filter(p =>
+          p.display_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          p.full_name.toLowerCase().includes(searchQuery.toLowerCase())
+        )
+        .slice(0, 20)
     : [];
 
   return (
@@ -59,7 +61,7 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
             <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
             <input
               type="text"
-              placeholder="Find member…"
+              placeholder="Find member in Gen 1–5…"
               value={searchQuery}
               onChange={(e) => { onSearchChange(e.target.value); setIsSearchOpen(true); }}
               onFocus={() => setIsSearchOpen(true)}
@@ -89,6 +91,16 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
                   <span className="text-[10px] text-emerald-800 opacity-0 group-hover:opacity-100 font-medium">Locate</span>
                 </button>
               ))}
+            </div>
+          )}
+          {isSearchOpen && searchQuery.trim() && filteredPeople.length === 0 && (
+            <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-stone-200 rounded-xl shadow-lg px-3 py-2.5 z-50">
+              <p className="text-[11px] text-stone-600">
+                No matching member in Generations 1–5.
+              </p>
+              <p className="text-[10px] text-stone-400 mt-1">
+                Later generations remain stored but are not shown in this tree.
+              </p>
             </div>
           )}
         </div>

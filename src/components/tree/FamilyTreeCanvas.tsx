@@ -9,6 +9,7 @@ import {
   computeFocusTree,
   computeGenerationWindow,
   findConfiguredHomePerson,
+  isTreeGeneration,
 } from '../../utils/focusTree';
 import { PersonCard } from './PersonCard';
 import { TreeControls } from './TreeControls';
@@ -57,6 +58,62 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const [focusDescendantDepth, setFocusDescendantDepth] = useState(1);
   const [showImportModal, setShowImportModal] = useState(false);
 
+  const panRef = useRef(pan);
+  const zoomRef = useRef(zoom);
+  const panFrameRef = useRef<number | null>(null);
+  const pendingPanRef = useRef(pan);
+
+  useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  const updateView = useCallback(
+    (nextPan: { x: number; y: number }, nextZoom: number) => {
+      panRef.current = nextPan;
+      pendingPanRef.current = nextPan;
+      zoomRef.current = nextZoom;
+      setPan(nextPan);
+      setZoom(nextZoom);
+    },
+    [],
+  );
+
+  const schedulePan = useCallback((nextPan: { x: number; y: number }) => {
+    pendingPanRef.current = nextPan;
+    if (panFrameRef.current !== null) return;
+    panFrameRef.current = requestAnimationFrame(() => {
+      panFrameRef.current = null;
+      panRef.current = pendingPanRef.current;
+      setPan(pendingPanRef.current);
+    });
+  }, []);
+
+  const zoomAtPoint = useCallback(
+    (clientX: number, clientY: number, factor: number) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const pointX = clientX - rect.left;
+      const pointY = clientY - rect.top;
+      const previousZoom = zoomRef.current;
+      const nextZoom = Math.min(Math.max(previousZoom * factor, 0.35), 2);
+      if (nextZoom === previousZoom) return;
+      const previousPan = panRef.current;
+      updateView(
+        {
+          x: pointX - ((pointX - previousPan.x) / previousZoom) * nextZoom,
+          y: pointY - ((pointY - previousPan.y) / previousZoom) * nextZoom,
+        },
+        nextZoom,
+      );
+    },
+    [updateView],
+  );
+
   const generationLevels = useMemo(
     () => computeEffectiveGenerations(people, relationships),
     [people, relationships],
@@ -72,21 +129,62 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     [people, generationLevels],
   );
 
+  // The Interactive Tree is intentionally limited to the recorded first five
+  // generations. Later generations remain in Supabase and are still available
+  // to search outside the tree, profiles, the relationship engine and AI.
+  const treePeople = useMemo(
+    () =>
+      layoutPeople.filter((person) => isTreeGeneration(person.generation_level)),
+    [layoutPeople],
+  );
+
   const selectedLayoutPerson = selectedPerson
     ? layoutPeople.find((person) => person.id === selectedPerson.id)
     : undefined;
+
+  const selectedTreePerson =
+    selectedLayoutPerson && isTreeGeneration(selectedLayoutPerson.generation_level)
+      ? selectedLayoutPerson
+      : undefined;
 
   const configuredHomePerson = useMemo(
     () => findConfiguredHomePerson(layoutPeople),
     [layoutPeople],
   );
 
-  const homePerson = configuredHomePerson;
+  const homePerson =
+    configuredHomePerson && isTreeGeneration(configuredHomePerson.generation_level)
+      ? configuredHomePerson
+      : undefined;
 
-  const focusPerson = selectedLayoutPerson ?? homePerson;
+  const focusPerson = selectedTreePerson ?? homePerson ?? treePeople[0];
   const focusLevel = focusPerson
     ? generationLevels.get(focusPerson.id) ?? focusPerson.generation_level ?? 1
     : 1;
+
+  useEffect(
+    () => () => {
+      if (panFrameRef.current !== null) {
+        cancelAnimationFrame(panFrameRef.current);
+      }
+    },
+    [],
+  );
+
+  // React's onWheel is passive in some browsers, so attach a native
+  // non-passive listener. This keeps the page still while the cursor-anchored
+  // tree zoom runs smoothly.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      zoomAtPoint(event.clientX, event.clientY, factor);
+    };
+    container.addEventListener('wheel', onWheel, { passive: false });
+    return () => container.removeEventListener('wheel', onWheel);
+  }, [zoomAtPoint, focusPerson?.id]);
 
   const allGenerationLevels = useMemo(
     () => [...generationLevels.values()],
@@ -112,14 +210,14 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const focusTree = useMemo(
     () =>
       computeFocusTree(
-        layoutPeople,
+        treePeople,
         relationships,
         focusPerson?.id ?? '',
         effectiveAncestorDepth,
         effectiveDescendantDepth,
       ),
     [
-      layoutPeople,
+      treePeople,
       relationships,
       focusPerson?.id,
       effectiveAncestorDepth,
@@ -128,8 +226,11 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   );
 
   const generationOptions = useMemo(
-    () => buildGenerationOptions(layoutPeople, generationLevels, focusLevel),
-    [layoutPeople, generationLevels, focusLevel],
+    () =>
+      buildGenerationOptions(treePeople, generationLevels, focusLevel).filter(
+        (option) => isTreeGeneration(option.level),
+      ),
+    [treePeople, generationLevels, focusLevel],
   );
 
   const generationLabels = useMemo(
@@ -145,15 +246,25 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
   // Relationship Explorer path nodes are unioned into the focus branch so
   // "View on Family Tree" can show collateral connections without duplicating
-  // people already present in the focus tree.
+  // people already present in the focus tree. Everything is clamped to the
+  // fixed Generations 1–5 tree.
   const visiblePeople = useMemo(() => {
-    const peopleById = new Map(focusTree.people.map((person) => [person.id, person]));
+    const peopleById = new Map(
+      focusTree.people
+        .filter((person) =>
+          isTreeGeneration(
+            generationLevels.get(person.id) ?? person.generation_level ?? 1,
+          ),
+        )
+        .map((person) => [person.id, person]),
+    );
     if (pathHighlightIds.length > 0) {
       for (const id of pathHighlightIds) {
         const person = layoutPeople.find((candidate) => candidate.id === id);
         if (!person) continue;
         const level = generationLevels.get(id) ?? person.generation_level ?? 1;
         if (
+          isTreeGeneration(level) &&
           level >= generationWindow.start &&
           level <= generationWindow.end
         ) {
@@ -256,14 +367,22 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
       const containerWidth = containerRef.current.clientWidth;
       const containerHeight = containerRef.current.clientHeight;
-      const effectiveZoom = zoomOverride ?? zoom;
+      const effectiveZoom = zoomOverride ?? zoomRef.current;
+      // On phones, sit the focus slightly above center so children and the
+      // next generation remain visible instead of falling behind the bottom
+      // navigation bar.
+      const focusY =
+        containerWidth < 640 ? containerHeight * 0.38 : containerHeight / 2;
 
-      setPan({
-        x: containerWidth / 2 - (node.x + 120) * effectiveZoom,
-        y: containerHeight / 2 - (node.y + 55) * effectiveZoom,
-      });
+      updateView(
+        {
+          x: containerWidth / 2 - (node.x + 120) * effectiveZoom,
+          y: focusY - (node.y + 55) * effectiveZoom,
+        },
+        effectiveZoom,
+      );
     },
-    [layout.nodes, zoom],
+    [layout.nodes, updateView],
   );
 
   const centerOnPersonRef = useRef(centerOnPerson);
@@ -282,13 +401,15 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       const scaleY = (height - padding * 2) / (bounds.height || 600);
       const minZoom = allowSmall ? 0.35 : 0.55;
       const newZoom = Math.min(Math.max(Math.min(scaleX, scaleY), minZoom), 1.1);
-      setZoom(newZoom);
-      setPan({
-        x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * newZoom,
-        y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * newZoom,
-      });
+      updateView(
+        {
+          x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * newZoom,
+          y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * newZoom,
+        },
+        newZoom,
+      );
     },
-    [layout.bounds, layout.nodes.length],
+    [layout.bounds, layout.nodes.length, updateView],
   );
 
   const fitToScreenRef = useRef(fitToScreen);
@@ -323,10 +444,16 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     };
 
     const frame = requestAnimationFrame(() => {
-      if (focusChanged) {
-        centerOnPersonRef.current(focusPerson.id);
-      } else if (depthChanged) {
-        fitToScreenRef.current();
+      if (focusChanged || depthChanged) {
+        // Desktop fits the visible Generations 1–5 branch. Narrow screens
+        // center the focused card at a readable zoom so the immediate family
+        // stays legible while the branch can still be panned.
+        const narrow = (containerRef.current?.clientWidth ?? 1280) < 640;
+        if (narrow && focusPerson) {
+          centerOnPersonRef.current(focusPerson.id, 0.65);
+        } else {
+          fitToScreenRef.current();
+        }
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -346,9 +473,11 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       frame = requestAnimationFrame(() => {
         if (focusPerson) {
           const narrow = container.clientWidth < 640;
-          const targetZoom = narrow ? 0.65 : 0.85;
-          setZoom(targetZoom);
-          centerOnPersonRef.current(focusPerson.id, targetZoom);
+          if (narrow) {
+            centerOnPersonRef.current(focusPerson.id, 0.65);
+          } else {
+            fitToScreenRef.current();
+          }
         } else {
           fitToScreenRef.current();
         }
@@ -361,28 +490,40 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     };
   }, [focusPerson?.id]);
 
-  const handleZoomIn = () => setZoom((value) => Math.min(value + 0.15, 2));
-  const handleZoomOut = () => setZoom((value) => Math.max(value - 0.15, 0.35));
-  const handleResetZoom = () => {
-    setZoom(1);
-    fitToScreen(true);
+  const handleZoomIn = () => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    zoomAtPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, 1.15);
   };
 
-  const handleWheel = (event: React.WheelEvent) => {
-    event.preventDefault();
-    const zoomFactor = event.deltaY < 0 ? 1.08 : 0.92;
-    setZoom((value) => Math.min(Math.max(value * zoomFactor, 0.35), 2));
+  const handleZoomOut = () => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    zoomAtPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, 1 / 1.15);
+  };
+
+  const handleResetZoom = () => {
+    if (focusPerson) {
+      centerOnPerson(focusPerson.id, 1);
+      return;
+    }
+    fitToScreen(true);
   };
 
   const handleMouseDown = (event: React.MouseEvent) => {
     if (event.button !== 0) return;
     setIsDragging(true);
-    setDragStart({ x: event.clientX - pan.x, y: event.clientY - pan.y });
+    setDragStart({
+      x: event.clientX - panRef.current.x,
+      y: event.clientY - panRef.current.y,
+    });
   };
 
   const handleMouseMove = (event: React.MouseEvent) => {
     if (!isDragging) return;
-    setPan({
+    schedulePan({
       x: event.clientX - dragStart.x,
       y: event.clientY - dragStart.y,
     });
@@ -390,7 +531,16 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
   const handleMouseUp = () => setIsDragging(false);
 
-  const touchStartRef = useRef<{ x: number; y: number; dist?: number }>({
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    dist?: number;
+    midX?: number;
+    midY?: number;
+    panX?: number;
+    panY?: number;
+    zoom?: number;
+  }>({
     x: 0,
     y: 0,
   });
@@ -398,17 +548,31 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const handleTouchStart = (event: React.TouchEvent) => {
     if (event.touches.length === 1) {
       const touch = event.touches[0];
-      touchStartRef.current = { x: touch.clientX - pan.x, y: touch.clientY - pan.y };
+      touchStartRef.current = {
+        x: touch.clientX - panRef.current.x,
+        y: touch.clientY - panRef.current.y,
+      };
       setIsDragging(true);
     } else if (event.touches.length === 2) {
+      const first = event.touches[0];
+      const second = event.touches[1];
       const distance = Math.hypot(
-        event.touches[0].clientX - event.touches[1].clientX,
-        event.touches[0].clientY - event.touches[1].clientY,
+        first.clientX - second.clientX,
+        first.clientY - second.clientY,
       );
+      const container = containerRef.current;
+      const rect = container?.getBoundingClientRect();
+      const midX = (first.clientX + second.clientX) / 2 - (rect?.left ?? 0);
+      const midY = (first.clientY + second.clientY) / 2 - (rect?.top ?? 0);
       touchStartRef.current = {
-        x: (event.touches[0].clientX + event.touches[1].clientX) / 2 - pan.x,
-        y: (event.touches[0].clientY + event.touches[1].clientY) / 2 - pan.y,
+        x: midX,
+        y: midY,
         dist: distance,
+        midX,
+        midY,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+        zoom: zoomRef.current,
       };
       setIsDragging(true);
     }
@@ -417,20 +581,48 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const handleTouchMove = (event: React.TouchEvent) => {
     if (event.touches.length === 1) {
       const touch = event.touches[0];
-      setPan({
+      schedulePan({
         x: touch.clientX - touchStartRef.current.x,
         y: touch.clientY - touchStartRef.current.y,
       });
-    } else if (event.touches.length === 2 && touchStartRef.current.dist) {
+    } else if (
+      event.touches.length === 2 &&
+      touchStartRef.current.dist &&
+      touchStartRef.current.midX !== undefined &&
+      touchStartRef.current.midY !== undefined &&
+      touchStartRef.current.panX !== undefined &&
+      touchStartRef.current.panY !== undefined &&
+      touchStartRef.current.zoom !== undefined
+    ) {
+      const first = event.touches[0];
+      const second = event.touches[1];
       const distance = Math.hypot(
-        event.touches[0].clientX - event.touches[1].clientX,
-        event.touches[0].clientY - event.touches[1].clientY,
+        first.clientX - second.clientX,
+        first.clientY - second.clientY,
       );
-      const ratio = distance / touchStartRef.current.dist;
-      setZoom((value) =>
-        Math.min(Math.max(value * (ratio > 1 ? 1.02 : 0.98), 0.35), 2),
+      const container = containerRef.current;
+      const rect = container?.getBoundingClientRect();
+      const midX = (first.clientX + second.clientX) / 2 - (rect?.left ?? 0);
+      const midY = (first.clientY + second.clientY) / 2 - (rect?.top ?? 0);
+      const startZoom = touchStartRef.current.zoom;
+      const nextZoom = Math.min(
+        Math.max(
+          startZoom * (distance / touchStartRef.current.dist),
+          0.35,
+        ),
+        2,
       );
-      touchStartRef.current.dist = distance;
+      const startMidX = touchStartRef.current.midX;
+      const startMidY = touchStartRef.current.midY;
+      const startPanX = touchStartRef.current.panX;
+      const startPanY = touchStartRef.current.panY;
+      updateView(
+        {
+          x: midX - ((startMidX - startPanX) / startZoom) * nextZoom,
+          y: midY - ((startMidY - startPanY) / startZoom) * nextZoom,
+        },
+        nextZoom,
+      );
     }
   };
 
@@ -442,10 +634,6 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     } else {
       onSelectPerson(person);
     }
-  };
-
-  const handleSelectPerson = (person: FamilyPerson) => {
-    onSelectPerson(person);
   };
 
   const handleExpandAncestors = () => {
@@ -479,6 +667,167 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
   const isFocusHome = Boolean(homePerson && focusPerson?.id === homePerson.id);
 
+  // These layers are stable while the user pans/zooms, so React can reuse them
+  // instead of rebuilding every card and connector on each pointer frame.
+  const generationBandsLayer = useMemo(
+    () =>
+      layout.generationLevels.map((generation) => (
+        <div
+          key={generation.level}
+          style={{
+            top: `${generation.y}px`,
+            left: '40px',
+            width: `${layout.bounds.width + 400}px`,
+          }}
+          className="absolute flex items-center gap-4 pointer-events-none select-none z-0"
+        >
+          <span className="text-[11px] font-semibold tracking-wider uppercase text-emerald-900/40 whitespace-nowrap">
+            {generation.label}
+          </span>
+          <div className="flex-1 h-px bg-stone-200/60 border-t border-dashed border-stone-300" />
+        </div>
+      )),
+    [layout.generationLevels, layout.bounds.width],
+  );
+
+  const edgesLayer = useMemo(
+    () => (
+      <svg
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: `${layout.bounds.maxX + 400}px`,
+          height: `${layout.bounds.maxY + 400}px`,
+          overflow: 'visible',
+          pointerEvents: 'none',
+        }}
+      >
+        <defs>
+          <marker
+            id="arrow"
+            viewBox="0 0 10 10"
+            refX="5"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#1b4332" />
+          </marker>
+        </defs>
+
+        {layout.edges.map((edge) => {
+          const isSpouse = ['spouse', 'partner'].includes(edge.type);
+
+          if (isSpouse) {
+            const midX = (edge.sourceX + edge.targetX) / 2;
+            const midY = edge.sourceY;
+            return (
+              <g key={edge.id}>
+                <line
+                  x1={edge.sourceX}
+                  y1={edge.sourceY}
+                  x2={edge.targetX}
+                  y2={edge.targetY}
+                  stroke="#B45309"
+                  strokeWidth="1.5"
+                  strokeDasharray="none"
+                  opacity={0.8}
+                />
+                <circle
+                  cx={midX}
+                  cy={midY}
+                  r="8"
+                  fill="#FEF3C7"
+                  stroke="#D97706"
+                  strokeWidth="1.5"
+                />
+                <circle cx={midX} cy={midY} r="3" fill="#D97706" />
+              </g>
+            );
+          }
+
+          const midY = (edge.sourceY + edge.targetY) / 2;
+          const pathData = `M ${edge.sourceX} ${edge.sourceY} C ${edge.sourceX} ${midY}, ${edge.targetX} ${midY}, ${edge.targetX} ${edge.targetY}`;
+          const isAdoptive = edge.type === 'adoptive_parent';
+          const isStep = edge.type === 'step_parent';
+
+          return (
+            <g key={edge.id}>
+              <path
+                d={pathData}
+                fill="none"
+                stroke={isAdoptive || isStep ? '#059669' : '#143828'}
+                strokeWidth={isAdoptive || isStep ? '1.5' : '2'}
+                strokeDasharray={isAdoptive || isStep ? '5 4' : 'none'}
+                opacity={0.7}
+              />
+              {edge.label && (
+                <text
+                  x={(edge.sourceX + edge.targetX) / 2}
+                  y={midY - 6}
+                  textAnchor="middle"
+                  fill="#047857"
+                  fontSize="10"
+                  fontFamily="sans-serif"
+                  fontWeight="600"
+                  className="select-none"
+                >
+                  {edge.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    ),
+    [layout.edges, layout.bounds.maxX, layout.bounds.maxY],
+  );
+
+  const nodesLayer = useMemo(
+    () =>
+      layout.nodes.map((node) => {
+        const isSelected = focusPerson?.id === node.person.id;
+        const isAncestor = ancestorIds.has(node.person.id);
+        const isDescendant = descendantIds.has(node.person.id);
+
+        return (
+          <div
+            key={node.person.id}
+            data-person-id={node.person.id}
+            style={{
+              position: 'absolute',
+              transform: `translate(${node.x}px, ${node.y}px)`,
+            }}
+            className="z-10"
+          >
+            <PersonCard
+              person={node.person}
+              isSelected={isSelected}
+              isHighlighted={isAncestor || isDescendant}
+              isPathNode={pathHighlightSet.has(node.person.id)}
+              onSelect={onSelectPerson}
+              onAddRelative={onAddRelative}
+              onExploreRelationship={onExploreRelationship}
+              onEdit={onEditPerson}
+            />
+          </div>
+        );
+      }),
+    [
+      layout.nodes,
+      focusPerson?.id,
+      ancestorIds,
+      descendantIds,
+      pathHighlightSet,
+      onSelectPerson,
+      onAddRelative,
+      onExploreRelationship,
+      onEditPerson,
+    ],
+  );
+
   return (
     <div className="relative w-full h-[calc(100vh-3.5rem)] bg-stone-50 overflow-hidden select-none flex flex-col">
       {focusPerson && (
@@ -510,7 +859,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           childCount={focusTree.childCount}
           spouseCount={focusTree.spouseCount}
           siblingCount={focusTree.siblingCount}
-          visibleCount={focusTree.people.length}
+          visibleCount={visiblePeople.length}
           onExpandAncestors={handleExpandAncestors}
           onCollapseAncestors={handleCollapseAncestors}
           onExpandDescendants={handleExpandDescendants}
@@ -534,7 +883,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           onFitToScreen={() => fitToScreen(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          people={layoutPeople}
+          people={treePeople}
           onSelectPerson={handleFocusPerson}
           onAddNewMember={onAddRelative ? () => onAddRelative() : undefined}
           onImportFamilyTree={userIsAdmin ? () => setShowImportModal(true) : undefined}
@@ -573,155 +922,30 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
-            onWheel={handleWheel}
+            onMouseLeave={handleMouseUp}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             className={`w-full h-full cursor-grab ${isDragging ? 'cursor-grabbing' : ''}`}
+            style={{ touchAction: 'none' }}
           >
             <div
               style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
                 transformOrigin: '0 0',
-                transition: isDragging ? 'none' : 'transform 0.1s ease-out',
+                transition: isDragging
+                  ? 'none'
+                  : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                willChange: 'transform',
+                backfaceVisibility: 'hidden',
               }}
               className="relative"
             >
-              {layout.generationLevels.map((generation) => (
-                <div
-                  key={generation.level}
-                  style={{
-                    top: `${generation.y}px`,
-                    left: '40px',
-                    width: `${layout.bounds.width + 400}px`,
-                  }}
-                  className="absolute flex items-center gap-4 pointer-events-none select-none z-0"
-                >
-                  <span className="text-[11px] font-semibold tracking-wider uppercase text-emerald-900/40 whitespace-nowrap">
-                    {generation.label}
-                  </span>
-                  <div className="flex-1 h-px bg-stone-200/60 border-t border-dashed border-stone-300" />
-                </div>
-              ))}
+              {generationBandsLayer}
 
-              <svg
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: `${layout.bounds.maxX + 400}px`,
-                  height: `${layout.bounds.maxY + 400}px`,
-                  overflow: 'visible',
-                  pointerEvents: 'none',
-                }}
-              >
-                <defs>
-                  <marker
-                    id="arrow"
-                    viewBox="0 0 10 10"
-                    refX="5"
-                    refY="5"
-                    markerWidth="5"
-                    markerHeight="5"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#1b4332" />
-                  </marker>
-                </defs>
+              {edgesLayer}
 
-                {layout.edges.map((edge) => {
-                  const isSpouse = ['spouse', 'partner'].includes(edge.type);
-
-                  if (isSpouse) {
-                    const midX = (edge.sourceX + edge.targetX) / 2;
-                    const midY = edge.sourceY;
-                    return (
-                      <g key={edge.id}>
-                        <line
-                          x1={edge.sourceX}
-                          y1={edge.sourceY}
-                          x2={edge.targetX}
-                          y2={edge.targetY}
-                          stroke="#B45309"
-                          strokeWidth="1.5"
-                          strokeDasharray="none"
-                          opacity={0.8}
-                        />
-                        <circle
-                          cx={midX}
-                          cy={midY}
-                          r="8"
-                          fill="#FEF3C7"
-                          stroke="#D97706"
-                          strokeWidth="1.5"
-                        />
-                        <circle cx={midX} cy={midY} r="3" fill="#D97706" />
-                      </g>
-                    );
-                  }
-
-                  const midY = (edge.sourceY + edge.targetY) / 2;
-                  const pathData = `M ${edge.sourceX} ${edge.sourceY} C ${edge.sourceX} ${midY}, ${edge.targetX} ${midY}, ${edge.targetX} ${edge.targetY}`;
-                  const isAdoptive = edge.type === 'adoptive_parent';
-                  const isStep = edge.type === 'step_parent';
-
-                  return (
-                    <g key={edge.id}>
-                      <path
-                        d={pathData}
-                        fill="none"
-                        stroke={isAdoptive || isStep ? '#059669' : '#143828'}
-                        strokeWidth={isAdoptive || isStep ? '1.5' : '2'}
-                        strokeDasharray={isAdoptive || isStep ? '5 4' : 'none'}
-                        opacity={0.7}
-                      />
-                      {edge.label && (
-                        <text
-                          x={(edge.sourceX + edge.targetX) / 2}
-                          y={midY - 6}
-                          textAnchor="middle"
-                          fill="#047857"
-                          fontSize="10"
-                          fontFamily="sans-serif"
-                          fontWeight="600"
-                          className="select-none"
-                        >
-                          {edge.label}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </svg>
-
-              {layout.nodes.map((node) => {
-                const isSelected = focusPerson?.id === node.person.id;
-                const isAncestor = ancestorIds.has(node.person.id);
-                const isDescendant = descendantIds.has(node.person.id);
-
-                return (
-                  <div
-                    key={node.person.id}
-                    data-person-id={node.person.id}
-                    style={{
-                      position: 'absolute',
-                      transform: `translate(${node.x}px, ${node.y}px)`,
-                    }}
-                    className="z-10"
-                  >
-                    <PersonCard
-                      person={node.person}
-                      isSelected={isSelected}
-                      isHighlighted={isAncestor || isDescendant}
-                      isPathNode={pathHighlightSet.has(node.person.id)}
-                      onSelect={handleSelectPerson}
-                      onAddRelative={onAddRelative}
-                      onExploreRelationship={onExploreRelationship}
-                      onEdit={onEditPerson}
-                    />
-                  </div>
-                );
-              })}
+              {nodesLayer}
             </div>
           </div>
         )}

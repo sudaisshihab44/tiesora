@@ -22,7 +22,17 @@ export interface GenerationWindow {
 }
 
 export const VISIBLE_GENERATION_COUNT = 5;
+export const TREE_GENERATION_START = 1;
+export const TREE_GENERATION_END = 5;
 export const DEFAULT_HOME_PERSON_NAME = 'Darvesh Mohammed';
+
+export function isTreeGeneration(level: number): boolean {
+  return (
+    Number.isFinite(level) &&
+    level >= TREE_GENERATION_START &&
+    level <= TREE_GENERATION_END
+  );
+}
 
 export function findConfiguredHomePerson(
   people: FamilyPerson[],
@@ -45,22 +55,14 @@ export function computeGenerationWindow(
   allLevels: Iterable<number>,
 ): GenerationWindow {
   const levels = [...allLevels].filter((level) => Number.isFinite(level));
-  const maxGeneration = Math.max(1, focusLevel, ...levels);
-  const safeFocus = Math.min(Math.max(1, focusLevel), maxGeneration);
-  const maxStart = Math.max(1, maxGeneration - (VISIBLE_GENERATION_COUNT - 1));
-  const start = Math.max(
-    1,
-    Math.min(safeFocus - Math.floor(VISIBLE_GENERATION_COUNT / 2), maxStart),
-  );
-  const end = Math.min(
-    maxGeneration,
-    start + VISIBLE_GENERATION_COUNT - 1,
-  );
+  const maxGeneration = Math.max(1, ...levels);
+  const end = Math.min(TREE_GENERATION_END, maxGeneration);
+  const safeFocus = Math.min(Math.max(TREE_GENERATION_START, focusLevel), end);
   return {
-    start,
+    start: TREE_GENERATION_START,
     end,
     maxGeneration,
-    ancestorLimit: Math.max(0, safeFocus - start),
+    ancestorLimit: Math.max(0, safeFocus - TREE_GENERATION_START),
     descendantLimit: Math.max(0, end - safeFocus),
   };
 }

@@ -17,7 +17,7 @@ interface PersonCardProps {
   onEdit?: (person: FamilyPerson) => void;
 }
 
-export const PersonCard: React.FC<PersonCardProps> = ({
+const PersonCardComponent: React.FC<PersonCardProps> = ({
   person,
   isSelected,
   isHighlighted,
@@ -179,3 +179,5 @@ export const PersonCard: React.FC<PersonCardProps> = ({
     </div>
   );
 };
+
+export const PersonCard = React.memo(PersonCardComponent);
