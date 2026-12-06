@@ -1,6 +1,10 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { FamilyPerson, Relationship } from '../../types';
 import { computeTreeLayout } from '../../utils/treeLayout';
+import {
+  computeTreeCenterPan,
+  computeTreeViewportFit,
+} from '../../utils/treeViewport';
 import {
   buildGenerationOptions,
   computeEffectiveGenerations,
@@ -51,6 +55,12 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   onRefresh,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarMetrics, setToolbarMetrics] = useState({
+    bottom: 0,
+    height: 0,
+  });
+  const toolbarMetricsRef = useRef(toolbarMetrics);
 
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 120, y: 80 });
   const [zoom, setZoom] = useState<number>(0.85);
@@ -94,6 +104,29 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       panRef.current = pendingPanRef.current;
       setPan(pendingPanRef.current);
     });
+  }, []);
+
+  const measureToolbar = useCallback(() => {
+    const toolbar = toolbarRef.current;
+    const container = containerRef.current;
+    if (!toolbar || !container) return;
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const next = {
+      bottom: Math.round(
+        Math.max(0, toolbarRect.bottom - containerRect.top) * 10,
+      ) / 10,
+      height: Math.round(toolbar.offsetHeight * 10) / 10,
+    };
+    const previous = toolbarMetricsRef.current;
+    if (
+      Math.abs(previous.bottom - next.bottom) <= 0.5 &&
+      Math.abs(previous.height - next.height) <= 0.5
+    ) {
+      return;
+    }
+    toolbarMetricsRef.current = next;
+    setToolbarMetrics(next);
   }, []);
 
   const zoomAtPoint = useCallback(
@@ -172,6 +205,22 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     homePersonId: homePerson?.id,
     pathNodeCount: pathHighlightIds.length,
   });
+
+  useLayoutEffect(() => {
+    measureToolbar();
+  }, [measureToolbar, focusPerson?.id, isHomeOnlyView]);
+
+  useEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => measureToolbar());
+    observer.observe(toolbar);
+    window.addEventListener('resize', measureToolbar);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measureToolbar);
+    };
+  }, [measureToolbar]);
 
   useEffect(
     () => () => {
@@ -384,48 +433,44 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       const containerWidth = containerRef.current.clientWidth;
       const containerHeight = containerRef.current.clientHeight;
       const effectiveZoom = zoomOverride ?? zoomRef.current;
-      // On phones, sit the focus slightly above center so children and the
-      // next generation remain visible instead of falling behind the bottom
-      // navigation bar.
-      const focusY =
-        containerWidth < 640 ? containerHeight * 0.38 : containerHeight / 2;
+      const centered = computeTreeCenterPan({
+        width: containerWidth,
+        height: containerHeight,
+        toolbarBottom: toolbarMetricsRef.current.bottom,
+        node,
+        zoom: effectiveZoom,
+        mobile: containerWidth < 640,
+      });
 
       updateView(
-        {
-          x: containerWidth / 2 - (node.x + 120) * effectiveZoom,
-          y: focusY - (node.y + 55) * effectiveZoom,
-        },
+        { x: centered.panX, y: centered.panY },
         effectiveZoom,
       );
     },
     [layout.nodes, updateView],
   );
 
-  const centerOnPersonRef = useRef(centerOnPerson);
-  useEffect(() => {
-    centerOnPersonRef.current = centerOnPerson;
-  }, [centerOnPerson]);
-
   const fitToScreen = useCallback(
     (allowSmall = false) => {
       if (!containerRef.current || layout.nodes.length === 0) return;
       const width = containerRef.current.clientWidth;
       const height = containerRef.current.clientHeight;
-      const bounds = layout.bounds;
-      const padding = 80;
-      const scaleX = (width - padding * 2) / (bounds.width || 800);
-      const scaleY = (height - padding * 2) / (bounds.height || 600);
-      const minZoom = allowSmall ? 0.35 : 0.55;
-      const newZoom = Math.min(Math.max(Math.min(scaleX, scaleY), minZoom), 1.1);
-      updateView(
-        {
-          x: width / 2 - ((bounds.minX + bounds.maxX) / 2) * newZoom,
-          y: height / 2 - ((bounds.minY + bounds.maxY) / 2) * newZoom,
-        },
-        newZoom,
-      );
+      const focusNode = focusPerson
+        ? layout.nodes.find((node) => node.person.id === focusPerson.id)
+        : undefined;
+      const fit = computeTreeViewportFit({
+        width,
+        height,
+        toolbarBottom: toolbarMetricsRef.current.bottom,
+        bounds: layout.bounds,
+        focusNode,
+        nodeCount: layout.nodes.length,
+        allowSmall,
+      });
+
+      updateView({ x: fit.panX, y: fit.panY }, fit.zoom);
     },
-    [layout.bounds, layout.nodes.length, updateView],
+    [layout.bounds, layout.nodes, focusPerson?.id, updateView],
   );
 
   const fitToScreenRef = useRef(fitToScreen);
@@ -461,15 +506,10 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
     const frame = requestAnimationFrame(() => {
       if (focusChanged || depthChanged) {
-        // Desktop fits the visible Generations 1–5 branch. Narrow screens
-        // center the focused card at a readable zoom so the immediate family
-        // stays legible while the branch can still be panned.
-        const narrow = (containerRef.current?.clientWidth ?? 1280) < 640;
-        if (narrow && focusPerson) {
-          centerOnPersonRef.current(focusPerson.id, 0.65);
-        } else {
-          fitToScreenRef.current();
-        }
+        // Fit the visible branch inside the measured usable area. If it is too
+        // large for the minimum zoom, fitToScreen anchors the focused card
+        // 24px below the toolbar instead of centering the branch behind it.
+        fitToScreenRef.current();
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -477,6 +517,28 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     focusPerson?.id,
     effectiveAncestorDepth,
     effectiveDescendantDepth,
+    isHomeOnlyView,
+    layout.nodes.length,
+  ]);
+
+  const previousToolbarBottomRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const bottom = toolbarMetrics.bottom;
+    const previous = previousToolbarBottomRef.current;
+    previousToolbarBottomRef.current = bottom;
+    if (previous === null || Math.abs(previous - bottom) <= 0.5) return;
+    if (!focusPerson) return;
+
+    const frame = requestAnimationFrame(() => {
+      fitToScreenRef.current();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    toolbarMetrics.bottom,
+    focusPerson?.id,
+    isHomeOnlyView,
+    layout.nodes.length,
   ]);
 
   // Re-center when the viewport changes or the mobile orientation changes.
@@ -488,12 +550,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (focusPerson) {
-          const narrow = container.clientWidth < 640;
-          if (narrow) {
-            centerOnPersonRef.current(focusPerson.id, 0.65);
-          } else {
-            fitToScreenRef.current();
-          }
+          fitToScreenRef.current();
         } else {
           fitToScreenRef.current();
         }
@@ -504,7 +561,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [focusPerson?.id]);
+  }, [focusPerson?.id, isHomeOnlyView, layout.nodes.length]);
 
   const handleZoomIn = () => {
     const container = containerRef.current;
@@ -928,6 +985,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <TreeControls
+          toolbarRef={toolbarRef}
           zoom={zoom}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}

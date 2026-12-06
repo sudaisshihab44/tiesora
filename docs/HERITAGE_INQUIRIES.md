@@ -331,7 +331,7 @@ Heritage Inquiries has **29 automated tests** covering:
 - one-parent records
 - empty-family state
 
-Combined suite: **117/117 passing**.
+Combined suite: **124/124 passing**.
 
 Real production checks:
 

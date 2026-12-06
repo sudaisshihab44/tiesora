@@ -24,6 +24,7 @@ interface TreeControlsProps {
   onSelectPerson: (person: FamilyPerson) => void;
   onAddNewMember?: () => void;
   onImportFamilyTree?: () => void;
+  toolbarRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 export const TreeControls: React.FC<TreeControlsProps> = ({
@@ -38,6 +39,7 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   onSelectPerson,
   onAddNewMember,
   onImportFamilyTree,
+  toolbarRef,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
 
@@ -52,7 +54,11 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
 
   return (
     /* Two rows on mobile, single row on desktop */
-    <div className="absolute top-2 left-2 right-2 z-20 flex flex-col sm:flex-row sm:items-start gap-2 pointer-events-none">
+    <div
+      ref={toolbarRef}
+      data-tree-toolbar
+      className="absolute top-2 left-2 right-2 z-20 flex flex-col sm:flex-row sm:items-start gap-2 pointer-events-none"
+    >
       {/* Search + navigation controls */}
       <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto bg-white/95 backdrop-blur-md px-2 py-1.5 rounded-xl border border-stone-200/80 shadow-sm flex-1 min-w-0">
         {/* Search */}

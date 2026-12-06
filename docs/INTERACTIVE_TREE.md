@@ -73,6 +73,26 @@ to later windows such as Generations 5–9 or 6–10.
 The visible branch is fitted and centered in the canvas. The **center** control
 can re-center the selected person, and **Fit** can show the whole visible branch.
 
+## Toolbar-safe fit
+
+`TreeControls` is absolutely positioned over the canvas, including a two-row
+layout on mobile. The tree measures the real toolbar with a ref and reserves the
+space under it.
+
+- `usableTop = measuredToolbarBottom + 24px`.
+- Horizontal padding: 32px per side.
+- Bottom padding: 24px.
+- When the whole branch fits at the minimum zoom, the branch is centered inside
+  that usable area.
+- When it cannot fit at the minimum zoom, the whole branch is **not** centered.
+  The focused card is placed horizontally centered with its top 24px below the
+  toolbar, and its children remain below it.
+- A single visible card is centered inside the usable area.
+- `centerOnPerson` uses the same measured top offset for the Center button,
+  Reset Zoom, mobile focus, and Home.
+- A `ResizeObserver` on the toolbar plus window/container observers re-fit when
+  the toolbar wraps to two rows or the viewport changes.
+
 ## Default Home Person
 
 `findConfiguredHomePerson` resolves the configured home by stable name:
@@ -145,10 +165,11 @@ Supabase records used by the Relationship Explorer.
 ## Verification
 
 - Focus tree tests: **19/19 passing**.
+- Tree viewport tests: **7/7 passing**.
 - Relationship engine tests: **39/39 passing**.
 - Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **117/117 passing**.
+- Combined suite: **124/124 passing**.
 - Default tree opens with **one Darvesh Mohammed card**, centered, selected and
   marked HOME; no relatives are rendered.
 - **Show family** reveals **27 cards / 27 unique member IDs**, all within
@@ -175,5 +196,14 @@ Supabase records used by the Relationship Explorer.
   the vertical center so the next generation remains visible.
 - Cursor-anchored wheel zoom keeps the point under the pointer stable.
 - Drag panning, wheel zoom, and focus transitions run without console errors.
+- Toolbar-safe fit verified at **1920×910**, **1366×768**, and **390px** mobile.
+- At every size, the focused card remained fully visible below the measured
+  toolbar on first open, after Show family, after Fit, after Center, after Reset
+  Zoom, after Home, after selecting another person, and after switching pages
+  and returning.
+- On mobile the toolbar measured **88px** tall (two rows); the focused card sat
+  24px below it.
+- Resizing from 1920×910 to 1366×768 and then 390px re-measured the toolbar and
+  re-fit the branch without covering the focused card.
 - Viewer can use the tree; no Add Member or User Management controls.
 - Browser console: zero errors.
