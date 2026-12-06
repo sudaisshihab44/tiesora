@@ -1,6 +1,6 @@
 # Deployment Guide
 
-Status: current as of 2026-12-02.
+Status: current as of 2026-12-06.
 
 ## Current production deployment
 

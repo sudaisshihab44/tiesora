@@ -1,6 +1,6 @@
 # Interactive Family Tree — Five-Generation Focus
 
-Status: updated 2026-12-04.
+Status: updated 2026-12-06.
 
 ## One primary experience
 
@@ -19,7 +19,39 @@ The remaining controls are:
 - Fit view.
 - Center the focused person.
 - Home person.
+- **Show family** on the initial Darvesh-only view.
 - Expand / collapse one ancestor or descendant generation.
+
+## Darvesh-only entry and reset
+
+The tree always opens in a deliberate Darvesh-only state.
+
+- One card is visible: **Darvesh Mohammed**.
+- The card is centered, selected/highlighted, and marked **HOME**.
+- No parents, siblings, spouse, or children are rendered initially.
+- The FocusBar still reports the recorded family counts and shows a
+  **Show family** control.
+- Clicking Darvesh's card or **Show family** reveals his recorded Generations
+  1–5 branch.
+- The **Home** button returns to the Darvesh-only state.
+
+Clicking **Interactive Tree** always starts a fresh tree session:
+
+- Clears `selectedPerson`.
+- Clears `treePathHighlightIds`.
+- Closes the profile drawer.
+- Resets expanded generations, search text, zoom, and pan.
+- Resets the tree even when the user is already on the Interactive Tree tab.
+
+Switching to another page and returning through the Interactive Tree button
+also starts from the Darvesh-only state.
+
+## Path exception
+
+`View on Family Tree` from Relationship Explorer or Heritage Inquiries does
+**not** use the normal reset path. It opens the requested person and highlights
+the requested path. The Darvesh-only filter is disabled whenever a path is
+present.
 
 ## Fixed Generations 1–5 tree
 
@@ -53,8 +85,9 @@ can re-center the selected person, and **Fit** can show the whole visible branch
 > “Darvesh Mohammed” was not found in this family. Use the search above to
 > choose a family member.
 
-The Home button returns to the configured home. Selecting another person
-changes only the current focus; it does not rewrite the configured home.
+The Home button returns to the configured home and resets it to the Darvesh-only
+view. Selecting another person changes only the current focus; it does not
+rewrite the configured home.
 
 The home person is resolved fresh from the current family records on each load.
 No family member or relationship is modified, and no browser preference is used
@@ -62,9 +95,11 @@ to override Darvesh.
 
 ## Person-centered interaction
 
-- Clicking a person makes them the focus and opens their profile drawer.
-- Search changes the focus and fits the Generations 1–5 branch without opening
-  the drawer.
+- Clicking Darvesh's card in the initial Darvesh-only state reveals his family
+  without opening the drawer.
+- Clicking any other person makes them the focus and opens their profile drawer.
+- Search changes the focus, clears any path highlight, and fits the Generations
+  1–5 branch without opening the drawer.
 - Parents are placed above, siblings alongside, spouse(s) beside, and children
   below.
 - The selected person is highlighted.
@@ -95,10 +130,11 @@ Supabase records used by the Relationship Explorer.
 
 - The 675-member family never renders all members by default.
 - Only Generations 1–5 are eligible for the tree.
-- A focused person opens with the complete recorded branch inside that range, so
-  parents and grandparents are not dropped when children are shown.
-- Darvesh’s full Generation 1–5 branch opens at a readable **55%** minimum zoom
-  and is fitted/centered in the canvas.
+- The default entry is the single Darvesh Mohammed card.
+- **Show family** reveals Darvesh’s full Generation 1–5 branch at a readable
+  **55%** minimum zoom, fitted/centered in the canvas.
+- A non-home focused person opens with the complete recorded branch inside the
+  range, so parents and grandparents are not dropped when children are shown.
 - Collapse reduces the visible branch one generation at a time.
 - Explicit **Fit** can shrink the visible branch further to show all currently
   visible cards.
@@ -108,26 +144,32 @@ Supabase records used by the Relationship Explorer.
 
 ## Verification
 
-- Focus tree tests: **17/17 passing**.
+- Focus tree tests: **19/19 passing**.
 - Relationship engine tests: **39/39 passing**.
 - Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **115/115 passing**.
-- Default tree opens Darvesh Mohammed with the HOME badge and Generations 1–5.
+- Combined suite: **117/117 passing**.
+- Default tree opens with **one Darvesh Mohammed card**, centered, selected and
+  marked HOME; no relatives are rendered.
+- **Show family** reveals **27 cards / 27 unique member IDs**, all within
+  Generations 1–5.
+- Clicking Darvesh’s card reveals the same 27-card family.
 - Dashboard stat card reports **Tree generations 5 · Gen I–V**, not the stored
   maximum of 10.
 - No visible Tree / Focus / List mode tabs.
 - No generation selector.
 - Maximum visible card generation is **5**.
-- Production check: Darvesh's fixed branch renders **27 cards / 27 unique member
-  IDs**, all within Generations 1–5.
 - Searching a Generation 6+ member such as Safdar Hussain shows **No matching
   member in Generations 1–5** and does not shift the tree window.
-- Focusing Abdul Hayath shows six connected cards within Generations 1–3,
-  fitted and centered.
-- Home returns to Darvesh; reloading the app starts at Darvesh again.
-- Relationship Explorer → View on Family Tree focuses the path source and
-  highlights only path nodes within Generations 1–5.
+- Focusing another person after revealing the family works as before; Abdul
+  Latheef displays 16 connected cards within Generations 1–5.
+- Home returns to the single Darvesh card and clears path highlighting.
+- Clicking Interactive Tree while already on the tree resets to one card.
+- Switching to another page and returning through Interactive Tree resets to one
+  card, with search, zoom, pan, expanded branches, and the profile drawer reset.
+- Relationship Explorer → View on Family Tree opens the path with **27 cards**
+  and highlights the requested path.
+- Heritage Inquiries → View on Family Tree also opens the requested path.
 - Mobile 390px: no page-width overflow and no horizontal scroller in the tree.
   The focused card is centered horizontally at 65% zoom and sits slightly above
   the vertical center so the next generation remains visible.

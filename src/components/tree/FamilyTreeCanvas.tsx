@@ -9,6 +9,7 @@ import {
   computeFocusTree,
   computeGenerationWindow,
   findConfiguredHomePerson,
+  isHomeOnlyTreeView,
   isTreeGeneration,
 } from '../../utils/focusTree';
 import { PersonCard } from './PersonCard';
@@ -29,6 +30,7 @@ interface FamilyTreeCanvasProps {
   familyName: string;
   userIsAdmin?: boolean;
   pathHighlightIds?: string[];
+  onClearPathHighlight?: () => void;
   onRefresh: () => void;
 }
 
@@ -45,6 +47,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   familyName,
   userIsAdmin = false,
   pathHighlightIds = [],
+  onClearPathHighlight,
   onRefresh,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -57,6 +60,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const [focusAncestorDepth, setFocusAncestorDepth] = useState(1);
   const [focusDescendantDepth, setFocusDescendantDepth] = useState(1);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [homeOnly, setHomeOnly] = useState(true);
 
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
@@ -162,6 +166,13 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     ? generationLevels.get(focusPerson.id) ?? focusPerson.generation_level ?? 1
     : 1;
 
+  const isHomeOnlyView = isHomeOnlyTreeView({
+    homeOnly,
+    focusPersonId: focusPerson?.id,
+    homePersonId: homePerson?.id,
+    pathNodeCount: pathHighlightIds.length,
+  });
+
   useEffect(
     () => () => {
       if (panFrameRef.current !== null) {
@@ -196,14 +207,12 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     [focusLevel, allGenerationLevels],
   );
 
-  const effectiveAncestorDepth = Math.min(
-    focusAncestorDepth,
-    generationWindow.ancestorLimit,
-  );
-  const effectiveDescendantDepth = Math.min(
-    focusDescendantDepth,
-    generationWindow.descendantLimit,
-  );
+  const effectiveAncestorDepth = isHomeOnlyView
+    ? 0
+    : Math.min(focusAncestorDepth, generationWindow.ancestorLimit);
+  const effectiveDescendantDepth = isHomeOnlyView
+    ? 0
+    : Math.min(focusDescendantDepth, generationWindow.descendantLimit);
   const minAncestorDepth = Math.min(1, generationWindow.ancestorLimit);
   const minDescendantDepth = Math.min(1, generationWindow.descendantLimit);
 
@@ -215,6 +224,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
         focusPerson?.id ?? '',
         effectiveAncestorDepth,
         effectiveDescendantDepth,
+        !isHomeOnlyView,
       ),
     [
       treePeople,
@@ -222,6 +232,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       focusPerson?.id,
       effectiveAncestorDepth,
       effectiveDescendantDepth,
+      isHomeOnlyView,
     ],
   );
 
@@ -296,9 +307,13 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   );
 
   useEffect(() => {
+    if (isHomeOnlyView) {
+      setFocusAncestorDepth(0);
+      setFocusDescendantDepth(0);
+      return;
+    }
     // A new focus fills the entire five-generation window so the selected
     // person remains connected to ancestors above and descendants below.
-    // The collapse controls can then reduce individual generations.
     setFocusAncestorDepth(generationWindow.ancestorLimit);
     setFocusDescendantDepth(generationWindow.descendantLimit);
   }, [
@@ -307,6 +322,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     generationWindow.end,
     generationWindow.ancestorLimit,
     generationWindow.descendantLimit,
+    isHomeOnlyView,
   ]);
 
   const pathHighlightSet = useMemo(
@@ -629,6 +645,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const handleTouchEnd = () => setIsDragging(false);
 
   const handleFocusPerson = (person: FamilyPerson) => {
+    onClearPathHighlight?.();
+    setHomeOnly(false);
     if (onFocusPerson) {
       onFocusPerson(person);
     } else {
@@ -636,7 +654,32 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     }
   };
 
+  const handleShowFamily = useCallback(() => {
+    setHomeOnly(false);
+    setFocusAncestorDepth(generationWindow.ancestorLimit);
+    setFocusDescendantDepth(generationWindow.descendantLimit);
+  }, [generationWindow.ancestorLimit, generationWindow.descendantLimit]);
+
+  const handleNodeSelect = useCallback(
+    (person: FamilyPerson) => {
+      if (isHomeOnlyView) {
+        handleShowFamily();
+        return;
+      }
+      onClearPathHighlight?.();
+      setHomeOnly(false);
+      onSelectPerson(person);
+    },
+    [
+      handleShowFamily,
+      isHomeOnlyView,
+      onClearPathHighlight,
+      onSelectPerson,
+    ],
+  );
+
   const handleExpandAncestors = () => {
+    setHomeOnly(false);
     setFocusAncestorDepth((depth) =>
       Math.min(depth + 1, generationWindow.ancestorLimit),
     );
@@ -649,6 +692,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   };
 
   const handleExpandDescendants = () => {
+    setHomeOnly(false);
     setFocusDescendantDepth((depth) =>
       Math.min(depth + 1, generationWindow.descendantLimit),
     );
@@ -662,7 +706,13 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
 
   const handleGoHomePerson = () => {
     if (!homePerson) return;
-    handleFocusPerson(homePerson);
+    onClearPathHighlight?.();
+    setHomeOnly(true);
+    if (onFocusPerson) {
+      onFocusPerson(homePerson);
+    } else {
+      onSelectPerson(homePerson);
+    }
   };
 
   const isFocusHome = Boolean(homePerson && focusPerson?.id === homePerson.id);
@@ -807,7 +857,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
               isSelected={isSelected}
               isHighlighted={isAncestor || isDescendant}
               isPathNode={pathHighlightSet.has(node.person.id)}
-              onSelect={onSelectPerson}
+              onSelect={handleNodeSelect}
               onAddRelative={onAddRelative}
               onExploreRelationship={onExploreRelationship}
               onEdit={onEditPerson}
@@ -821,7 +871,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       ancestorIds,
       descendantIds,
       pathHighlightSet,
-      onSelectPerson,
+      handleNodeSelect,
       onAddRelative,
       onExploreRelationship,
       onEditPerson,
@@ -871,6 +921,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           isHomePerson={isFocusHome}
           hasHomePerson={Boolean(homePerson)}
           onGoHome={handleGoHomePerson}
+          homeOnly={isHomeOnlyView}
+          onShowFamily={handleShowFamily}
         />
       )}
 

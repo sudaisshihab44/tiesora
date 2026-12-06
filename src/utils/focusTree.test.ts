@@ -2,6 +2,7 @@ import {
   computeFocusTree,
   computeGenerationWindow,
   findConfiguredHomePerson,
+  isHomeOnlyTreeView,
 } from './focusTree';
 import type { FamilyPerson, Relationship } from '../types';
 
@@ -292,6 +293,49 @@ export function runFocusTreeTestSuite(): {
       expected: 'undefined',
       actual: String(ambiguous),
       passed: ambiguous === undefined,
+    });
+  }
+
+  {
+    const result = computeFocusTree(PEOPLE, RELATIONSHIPS, 'f', 0, 0, false);
+    results.push({
+      title: 'Home-only tree shows only the focused person card',
+      expected: 'f / 2 parents / 2 spouses / 1 sibling / 2 children',
+      actual: `${result.people.map((item) => item.id).join(',')} / ${result.parentCount} / ${result.spouseCount} / ${result.siblingCount} / ${result.childCount}`,
+      passed:
+        result.people.length === 1 &&
+        result.people[0].id === 'f' &&
+        result.parentCount === 2 &&
+        result.spouseCount === 2 &&
+        result.siblingCount === 1 &&
+        result.childCount === 2,
+    });
+  }
+
+  {
+    const homeOnly = isHomeOnlyTreeView({
+      homeOnly: true,
+      focusPersonId: 'darvesh',
+      homePersonId: 'darvesh',
+      pathNodeCount: 0,
+    });
+    const withPath = isHomeOnlyTreeView({
+      homeOnly: true,
+      focusPersonId: 'darvesh',
+      homePersonId: 'darvesh',
+      pathNodeCount: 3,
+    });
+    const otherFocus = isHomeOnlyTreeView({
+      homeOnly: true,
+      focusPersonId: 'other',
+      homePersonId: 'darvesh',
+      pathNodeCount: 0,
+    });
+    results.push({
+      title: 'Home-only mode clears for paths and non-home focus',
+      expected: 'true / false / false',
+      actual: `${homeOnly} / ${withPath} / ${otherFocus}`,
+      passed: homeOnly && !withPath && !otherFocus,
     });
   }
 

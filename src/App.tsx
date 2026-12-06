@@ -104,6 +104,7 @@ export default function App() {
   const roleCheckInProgress = useRef(false);
 
   const [currentTab,       setCurrentTab]       = useState<string>('dashboard');
+  const [treeSessionKey,   setTreeSessionKey]   = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isAssistantOpen,  setIsAssistantOpen]  = useState(false);
 
@@ -530,6 +531,20 @@ export default function App() {
     if (firstNode) setSelectedPerson(firstNode);
   };
 
+  const handleNavigate = useCallback((tab: string) => {
+    if (tab === 'tree') {
+      // A normal Interactive Tree visit always starts from the Darvesh-only
+      // view. Path/jump actions use handleJumpToTreeWithHighlight instead.
+      setSelectedPerson(null);
+      setIsProfileDrawerOpen(false);
+      setTreePathHighlightIds([]);
+      setTreeSessionKey((value) => value + 1);
+    } else {
+      setIsProfileDrawerOpen(false);
+    }
+    setCurrentTab(tab);
+  }, []);
+
   const handleSwitchFamily = async (familyId: string) => {
     storage.setCurrentFamilyId(familyId);
 
@@ -851,7 +866,7 @@ export default function App() {
         currentRole={verifiedRole}
         notifications={notifications}
         currentTab={resolvedTab}
-        onNavigate={setCurrentTab}
+        onNavigate={handleNavigate}
         onSwitchFamily={handleSwitchFamily}
         onCreateNewFamily={() => setIsOnboardingOpen(true)}
         onSignOut={handleSignOut}
@@ -864,7 +879,7 @@ export default function App() {
         <Sidebar
           currentTab={resolvedTab}
           currentRole={verifiedRole}
-          onNavigate={setCurrentTab}
+          onNavigate={handleNavigate}
           onViewPublicSite={handleViewPublicSite}
           unreadCount={notifications.filter(n => !n.is_read).length}
           isDemo={demoSandbox}
@@ -881,7 +896,7 @@ export default function App() {
               events={events}
               changeRequests={changeRequests}
               auditLogs={auditLogs}
-              onNavigate={setCurrentTab}
+              onNavigate={handleNavigate}
               onSelectPerson={handleSelectPerson}
               onAddRelative={(p) => setAddRelativeState({ isOpen: true, targetPerson: p })}
               onUploadMemory={() => setCurrentTab('memories')}
@@ -896,7 +911,7 @@ export default function App() {
               relationships={relationships}
               memories={memories}
               events={events}
-              onNavigate={setCurrentTab}
+              onNavigate={handleNavigate}
               onSelectPerson={handleSelectPerson}
             />
           )}
@@ -904,6 +919,7 @@ export default function App() {
           {/* Tree */}
           {resolvedTab === 'tree' && (
             <FamilyTreeCanvas
+              key={treeSessionKey}
               people={people}
               relationships={relationships}
               selectedPerson={selectedPerson || undefined}
@@ -916,6 +932,7 @@ export default function App() {
               familyName={currentFamily.name}
               userIsAdmin={isAdmin}
               pathHighlightIds={treePathHighlightIds}
+              onClearPathHighlight={() => setTreePathHighlightIds([])}
               onRefresh={refreshAll}
             />
           )}
@@ -1013,7 +1030,7 @@ export default function App() {
       <MobileNav
         currentTab={resolvedTab}
         currentRole={verifiedRole}
-        onNavigate={setCurrentTab}
+        onNavigate={handleNavigate}
         onViewPublicSite={handleViewPublicSite}
       />
 
@@ -1078,7 +1095,7 @@ export default function App() {
           }
           await refreshAll();
           setIsOnboardingOpen(false);
-          setCurrentTab('tree');
+          handleNavigate('tree');
         }}
       />
 
@@ -1095,7 +1112,7 @@ export default function App() {
         onExploreRelationship={handleExploreRelationship}
         onExploreRelationshipPair={handleExploreRelationshipPair}
         onJumpToTreeWithHighlight={handleJumpToTreeWithHighlight}
-        onNavigate={setCurrentTab}
+        onNavigate={handleNavigate}
       />
     </div>
   );

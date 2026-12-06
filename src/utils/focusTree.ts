@@ -21,6 +21,22 @@ export interface GenerationWindow {
   descendantLimit: number;
 }
 
+export interface HomeOnlyTreeState {
+  homeOnly: boolean;
+  focusPersonId?: string;
+  homePersonId?: string;
+  pathNodeCount: number;
+}
+
+export function isHomeOnlyTreeView(state: HomeOnlyTreeState): boolean {
+  return Boolean(
+    state.homeOnly &&
+      state.homePersonId &&
+      state.focusPersonId === state.homePersonId &&
+      state.pathNodeCount === 0,
+  );
+}
+
 export const VISIBLE_GENERATION_COUNT = 5;
 export const TREE_GENERATION_START = 1;
 export const TREE_GENERATION_END = 5;
@@ -148,6 +164,7 @@ export function computeFocusTree(
   focusPersonId: string,
   ancestorDepth: number,
   descendantDepth: number,
+  includeImmediateFamily = true,
 ): FocusTreeResult {
   const index = buildFocusIndex(people, relationships);
   const focusPerson = index.byId.get(focusPersonId);
@@ -180,10 +197,13 @@ export function computeFocusTree(
     if (depth > 0 && depth <= safeDescendantDepth) visibleIds.add(id);
   }
 
-  // Spouses of the focused person.
+  // Spouses of the focused person. The home-only view intentionally excludes
+  // them from the visible set while still reporting the count to the FocusBar.
   const spouseIds = index.spouseMap.get(focusPersonId) ?? [];
-  for (const spouseId of spouseIds) {
-    visibleIds.add(spouseId);
+  if (includeImmediateFamily) {
+    for (const spouseId of spouseIds) {
+      visibleIds.add(spouseId);
+    }
   }
 
   // Siblings share at least one recorded parent with the focused person.
@@ -193,7 +213,9 @@ export function computeFocusTree(
       if (siblingId !== focusPersonId) siblingIds.add(siblingId);
     }
   }
-  siblingIds.forEach((siblingId) => visibleIds.add(siblingId));
+  if (includeImmediateFamily) {
+    siblingIds.forEach((siblingId) => visibleIds.add(siblingId));
+  }
 
   const maxAncestorDepth = Math.max(0, ...ancestorDepths.values());
   const maxDescendantDepth = Math.max(0, ...descendantDepths.values());
