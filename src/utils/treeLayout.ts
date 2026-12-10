@@ -24,7 +24,13 @@ export interface TreeLayoutResult {
     width: number;
     height: number;
   };
-  generationLevels: { level: number; label: string; y: number }[];
+  generationLevels: {
+    level: number;
+    label: string;
+    y: number;
+    labelX: number;
+    labelWidth: number;
+  }[];
 }
 
 const CARD_WIDTH = 240;
@@ -34,6 +40,9 @@ const SIBLING_GAP = 60;
 const ROOT_GAP = 140;
 const VERTICAL_GAP = 200;
 const BASE_Y = 100;
+export const GENERATION_LABEL_MARGIN = 220;
+const GENERATION_LABEL_INSET = 16;
+const GENERATION_LABEL_WIDTH = GENERATION_LABEL_MARGIN - GENERATION_LABEL_INSET * 2;
 
 const PARENT_TYPES = ['parent', 'adoptive_parent', 'step_parent'];
 const SPOUSE_TYPES = ['spouse', 'partner'];
@@ -275,7 +284,7 @@ export function computeTreeLayout(
     .filter((unit) => !unitParent.has(unit.id))
     .sort((a, b) => byLevelThenName(a.adults[0], b.adults[0]));
 
-  let cursorX = 0;
+  let cursorX = GENERATION_LABEL_MARGIN;
   for (const root of rootUnits) {
     placeUnit(root, cursorX, root.level);
     cursorX += subtreeWidth(root) + ROOT_GAP;
@@ -297,7 +306,7 @@ export function computeTreeLayout(
     );
     unplaced.forEach((person, index) => {
       positions.set(person.id, {
-        x: index * (CARD_WIDTH + SPOUSE_GAP),
+        x: GENERATION_LABEL_MARGIN + index * (CARD_WIDTH + SPOUSE_GAP),
         y: maxY + VERTICAL_GAP,
       });
     });
@@ -407,6 +416,8 @@ export function computeTreeLayout(
         generationLabels[level] ||
         (level === 1 ? 'Generation I · Earliest ancestors' : `Generation ${level}`),
       y: y - 45,
+      labelX: GENERATION_LABEL_INSET,
+      labelWidth: GENERATION_LABEL_WIDTH,
     }));
 
   // ── Bounds ──────────────────────────────────────────────────────────────
@@ -431,11 +442,12 @@ export function computeTreeLayout(
     nodes,
     edges,
     bounds: {
-      minX: Math.max(0, minX - 100),
+      // Keep the reserved generation-label margin inside the fitted bounds.
+      minX: 0,
       maxX: maxX + 100,
       minY: Math.max(0, minY - 80),
       maxY: maxY + 120,
-      width: maxX - minX + 200,
+      width: maxX + 100,
       height: maxY - minY + 200,
     },
     generationLevels,

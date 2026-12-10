@@ -13,12 +13,16 @@ export interface FocusTreeResult {
   siblingCount: number;
 }
 
-export interface GenerationWindow {
-  start: number;
-  end: number;
-  maxGeneration: number;
-  ancestorLimit: number;
-  descendantLimit: number;
+export const MAX_GENERATION_RANGE_SPAN = 5;
+
+export interface GenerationRange {
+  from: number;
+  to: number;
+}
+
+export interface NormalizedGenerationRange extends GenerationRange {
+  adjusted: boolean;
+  note?: string;
 }
 
 export interface HomeOnlyTreeState {
@@ -37,18 +41,11 @@ export function isHomeOnlyTreeView(state: HomeOnlyTreeState): boolean {
   );
 }
 
-export const VISIBLE_GENERATION_COUNT = 5;
-export const TREE_GENERATION_START = 1;
+export const FOCUS_ANCESTOR_GENERATIONS = 2;
+export const FOCUS_DESCENDANT_GENERATIONS = 3;
+// Dashboard summary remains the previously requested five-generation label.
 export const TREE_GENERATION_END = 5;
 export const DEFAULT_HOME_PERSON_NAME = 'Darvesh Mohammed';
-
-export function isTreeGeneration(level: number): boolean {
-  return (
-    Number.isFinite(level) &&
-    level >= TREE_GENERATION_START &&
-    level <= TREE_GENERATION_END
-  );
-}
 
 export function findConfiguredHomePerson(
   people: FamilyPerson[],
@@ -66,21 +63,187 @@ export function findConfiguredHomePerson(
   return undefined;
 }
 
-export function computeGenerationWindow(
-  focusLevel: number,
-  allLevels: Iterable<number>,
-): GenerationWindow {
-  const levels = [...allLevels].filter((level) => Number.isFinite(level));
-  const maxGeneration = Math.max(1, ...levels);
-  const end = Math.min(TREE_GENERATION_END, maxGeneration);
-  const safeFocus = Math.min(Math.max(TREE_GENERATION_START, focusLevel), end);
+function clampGeneration(level: number, maxGeneration: number): number {
+  return Math.min(Math.max(1, Math.round(level)), Math.max(1, maxGeneration));
+}
+
+/**
+ * Enforces From <= To and the five-generation maximum span. The `changed`
+ * argument decides which box moves when the range has to be repaired.
+ */
+export function normalizeGenerationRange(
+  from: number,
+  to: number,
+  maxGeneration: number,
+  changed: 'from' | 'to' | 'preset' = 'from',
+): NormalizedGenerationRange {
+  let nextFrom = clampGeneration(from, maxGeneration);
+  let nextTo = clampGeneration(to, maxGeneration);
+  let note: string | undefined;
+
+  if (nextFrom > nextTo) {
+    if (changed === 'to') {
+      nextFrom = nextTo;
+    } else {
+      nextTo = nextFrom;
+    }
+    note = 'From cannot be greater than To.';
+  }
+
+  if (nextTo - nextFrom + 1 > MAX_GENERATION_RANGE_SPAN) {
+    if (changed === 'to') {
+      nextFrom = Math.max(1, nextTo - MAX_GENERATION_RANGE_SPAN + 1);
+    } else {
+      nextTo = Math.min(
+        maxGeneration,
+        nextFrom + MAX_GENERATION_RANGE_SPAN - 1,
+      );
+    }
+    note = 'Range is capped at 5 generations.';
+  }
+
   return {
-    start: TREE_GENERATION_START,
-    end,
-    maxGeneration,
-    ancestorLimit: Math.max(0, safeFocus - TREE_GENERATION_START),
-    descendantLimit: Math.max(0, end - safeFocus),
+    from: nextFrom,
+    to: nextTo,
+    adjusted: Boolean(note),
+    note,
   };
+}
+
+export function isGenerationInRange(
+  level: number,
+  range: GenerationRange,
+): boolean {
+  return level >= range.from && level <= range.to;
+}
+
+/** Centered five-generation window that contains the requested level. */
+export function rangeForGeneration(
+  level: number,
+  maxGeneration: number,
+): GenerationRange {
+  const max = Math.max(1, maxGeneration);
+  const target = clampGeneration(level, max);
+  let from = Math.max(
+    1,
+    Math.min(target - Math.floor(MAX_GENERATION_RANGE_SPAN / 2), max - 4),
+  );
+  let to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
+  if (target < from) {
+    from = target;
+    to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
+  }
+  if (target > to) {
+    to = target;
+    from = Math.max(1, to - MAX_GENERATION_RANGE_SPAN + 1);
+  }
+  return { from, to };
+}
+
+/**
+ * Best five-generation window for a set of levels. Used by path jumps. When a
+ * path spans more than five generations, the window that covers the most path
+ * levels is selected, preferring one that contains the anchor (usually the
+ * first path node).
+ */
+export function rangeForGenerations(
+  levels: Iterable<number>,
+  maxGeneration: number,
+  anchorLevel?: number,
+): GenerationRange {
+  const max = Math.max(1, maxGeneration);
+  const unique = [
+    ...new Set(
+      [...levels]
+        .filter((level) => Number.isFinite(level))
+        .map((level) => clampGeneration(level, max)),
+    ),
+  ].sort((a, b) => a - b);
+
+  if (unique.length === 0) {
+    return { from: 1, to: Math.min(max, MAX_GENERATION_RANGE_SPAN) };
+  }
+
+  const min = unique[0];
+  const maxLevel = unique[unique.length - 1];
+  if (maxLevel - min + 1 <= MAX_GENERATION_RANGE_SPAN) {
+    return { from: min, to: maxLevel };
+  }
+
+  const anchor =
+    anchorLevel === undefined ? undefined : clampGeneration(anchorLevel, max);
+  let best = { from: 1, to: Math.min(max, MAX_GENERATION_RANGE_SPAN) };
+  let bestCount = -1;
+  let bestIncludesAnchor = false;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  const lastStart = Math.max(1, max - MAX_GENERATION_RANGE_SPAN + 1);
+
+  for (let from = 1; from <= lastStart; from += 1) {
+    const to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
+    const count = unique.filter((level) => level >= from && level <= to).length;
+    const includesAnchor =
+      anchor === undefined || (anchor >= from && anchor <= to);
+    const distance =
+      anchor === undefined ? 0 : Math.abs((from + to) / 2 - anchor);
+
+    if (
+      count > bestCount ||
+      (count === bestCount && includesAnchor && !bestIncludesAnchor) ||
+      (count === bestCount &&
+        includesAnchor === bestIncludesAnchor &&
+        distance < bestDistance)
+    ) {
+      best = { from, to };
+      bestCount = count;
+      bestIncludesAnchor = includesAnchor;
+      bestDistance = distance;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Deterministic nearest-person choice when a range no longer contains the
+ * focused person. Ties prefer the same branch, then name and ID order.
+ */
+export function findNearestPersonInRange(
+  people: FamilyPerson[],
+  levels: Map<string, number>,
+  focusPerson: FamilyPerson | undefined,
+  range: GenerationRange,
+): FamilyPerson | undefined {
+  const candidates = people.filter((person) => {
+    const level = levels.get(person.id) ?? person.generation_level ?? 1;
+    return isGenerationInRange(level, range);
+  });
+  if (candidates.length === 0) return undefined;
+
+  const focusLevel = focusPerson
+    ? levels.get(focusPerson.id) ?? focusPerson.generation_level ?? 1
+    : undefined;
+  const focusBranch = focusPerson?.branch ?? null;
+  if (focusPerson && focusLevel !== undefined && isGenerationInRange(focusLevel, range)) {
+    return focusPerson;
+  }
+
+  return [...candidates].sort((a, b) => {
+    const aLevel = levels.get(a.id) ?? a.generation_level ?? 1;
+    const bLevel = levels.get(b.id) ?? b.generation_level ?? 1;
+    const aDistance =
+      focusLevel === undefined ? 0 : Math.abs(aLevel - focusLevel);
+    const bDistance =
+      focusLevel === undefined ? 0 : Math.abs(bLevel - focusLevel);
+    if (aDistance !== bDistance) return aDistance - bDistance;
+
+    const aBranch = focusBranch && a.branch === focusBranch ? 0 : 1;
+    const bBranch = focusBranch && b.branch === focusBranch ? 0 : 1;
+    if (aBranch !== bBranch) return aBranch - bBranch;
+
+    return (
+      a.display_name.localeCompare(b.display_name) || a.id.localeCompare(b.id)
+    );
+  })[0];
 }
 
 interface FocusIndex {

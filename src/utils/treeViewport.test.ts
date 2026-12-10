@@ -1,7 +1,10 @@
 import {
+  computeFocusCenteredFit,
   computeTreeCenterPan,
   computeTreeViewportFit,
   focusedCardTop,
+  TREE_CARD_CENTER_X,
+  TREE_CARD_CENTER_Y,
   TREE_TOOLBAR_GAP,
   type TreeViewportBounds,
   type TreeViewportNode,
@@ -185,6 +188,73 @@ export function runTreeViewportTestSuite(): {
       'first 208 / second 337',
       `${Math.round(firstTop)} / ${Math.round(secondTop)}`,
       Math.abs(firstTop - 208) < 0.5 && Math.abs(secondTop - 337) < 0.5,
+    );
+  }
+
+  {
+    const fit = computeTreeViewportFit({
+      width: 1366,
+      height: 768,
+      toolbarBottom: 0,
+      topGap: 8,
+      bottomGap: 8,
+      bounds: SINGLE_BOUNDS,
+      focusNode: { x: 0, y: 0 },
+      nodeCount: 1,
+    });
+    const cardCenterY = focusedCardTop({ x: 0, y: 0 }, fit.panY, fit.zoom) + 55 * fit.zoom;
+    const safeCenterY = 8 + (768 - 16) / 2;
+    check(
+      'Safe-area centering uses symmetric top and bottom insets',
+      `usableTop 8 / center ${safeCenterY}`,
+      `usableTop ${fit.usableTop} / center ${Math.round(cardCenterY)}`,
+      fit.usableTop === 8 && Math.abs(cardCenterY - safeCenterY) < 0.5,
+    );
+  }
+
+  for (const viewport of [
+    { name: '1920×910', width: 1920, height: 910, toolbarBottom: 184 },
+    { name: '1366×768', width: 1366, height: 768, toolbarBottom: 184 },
+  ]) {
+    const fit = computeFocusCenteredFit({
+      width: viewport.width,
+      height: viewport.height,
+      toolbarBottom: viewport.toolbarBottom,
+      bounds: BIG_BOUNDS,
+      focusNode: FOCUS_NODE,
+      nodeCount: 27,
+    });
+    const cardCenterX =
+      FOCUS_NODE.x * fit.zoom + TREE_CARD_CENTER_X * fit.zoom + fit.panX;
+    const cardCenterY =
+      FOCUS_NODE.y * fit.zoom + TREE_CARD_CENTER_Y * fit.zoom + fit.panY;
+    const usableCenterY = fit.usableTop + fit.usableHeight / 2;
+    check(
+      `Selected card is centered after focus at ${viewport.name}`,
+      `center ${Math.round(viewport.width / 2)} / ${Math.round(usableCenterY)}`,
+      `${Math.round(cardCenterX)} / ${Math.round(cardCenterY)} / ${fit.mode}`,
+      Math.abs(cardCenterX - viewport.width / 2) < 0.5 &&
+        Math.abs(cardCenterY - usableCenterY) < 0.5,
+    );
+  }
+
+  {
+    const fit = computeFocusCenteredFit({
+      width: 390,
+      height: 844,
+      toolbarBottom: 313,
+      bounds: BIG_BOUNDS,
+      focusNode: FOCUS_NODE,
+      nodeCount: 27,
+    });
+    const cardCenterY =
+      FOCUS_NODE.y * fit.zoom + TREE_CARD_CENTER_Y * fit.zoom + fit.panY;
+    const usableCenterY = fit.usableTop + fit.usableHeight / 2;
+    check(
+      'Mobile selected card is centered in the usable area',
+      `center ${Math.round(usableCenterY)}`,
+      `${Math.round(cardCenterY)} / ${fit.mode}`,
+      Math.abs(cardCenterY - usableCenterY) < 0.5,
     );
   }
 

@@ -59,16 +59,20 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({
     }
   });
 
-  // Find Spouses
+  // Find Spouses. The database stores some pairs in both directions, so
+  // de-duplicate by member ID while preserving the first recorded link.
   const spouses: { person: FamilyPerson; rel: Relationship }[] = [];
+  const spouseIds = new Set<string>();
   relationships.forEach(r => {
     if (['spouse', 'partner'].includes(r.relationship_type)) {
-      if (r.source_person_id === person.id) {
-        const sp = peopleMap.get(r.target_person_id);
-        if (sp) spouses.push({ person: sp, rel: r });
-      } else if (r.target_person_id === person.id) {
-        const sp = peopleMap.get(r.source_person_id);
-        if (sp) spouses.push({ person: sp, rel: r });
+      const sp = r.source_person_id === person.id
+        ? peopleMap.get(r.target_person_id)
+        : r.target_person_id === person.id
+          ? peopleMap.get(r.source_person_id)
+          : undefined;
+      if (sp && !spouseIds.has(sp.id)) {
+        spouseIds.add(sp.id);
+        spouses.push({ person: sp, rel: r });
       }
     }
   });

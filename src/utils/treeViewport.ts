@@ -7,6 +7,8 @@
  */
 
 export const TREE_TOOLBAR_GAP = 24;
+export const TREE_TOOLBAR_SAFE_GAP = 16;
+export const TREE_SAFE_AREA_TOP_MARGIN = 8;
 export const TREE_SIDE_PADDING = 32;
 export const TREE_BOTTOM_PADDING = 24;
 export const TREE_CARD_CENTER_X = 120;
@@ -30,6 +32,9 @@ export interface TreeViewportFitInput {
   width: number;
   height: number;
   toolbarBottom: number;
+  /** Extra inset inside the measured toolbar boundary. */
+  topGap?: number;
+  bottomGap?: number;
   bounds: TreeViewportBounds;
   focusNode?: TreeViewportNode;
   nodeCount: number;
@@ -42,13 +47,19 @@ export interface TreeViewportFitResult {
   zoom: number;
   usableTop: number;
   usableHeight: number;
-  mode: 'single' | 'fit' | 'focus-top';
+  mode: 'single' | 'fit' | 'focus' | 'focus-top';
+}
+
+export interface TreeFocusCenteredFitInput extends TreeViewportFitInput {
+  focusNode: TreeViewportNode;
 }
 
 export interface TreeCenterInput {
   width: number;
   height: number;
   toolbarBottom: number;
+  topGap?: number;
+  bottomGap?: number;
   node: TreeViewportNode;
   zoom: number;
   mobile: boolean;
@@ -61,15 +72,23 @@ export interface TreeCenterResult {
   usableHeight: number;
 }
 
-export function usableTreeTop(toolbarBottom: number): number {
-  return Math.max(0, toolbarBottom) + TREE_TOOLBAR_GAP;
+export function usableTreeTop(
+  toolbarBottom: number,
+  topGap: number = TREE_TOOLBAR_GAP,
+): number {
+  return Math.max(0, toolbarBottom) + topGap;
 }
 
 export function usableTreeHeight(
   height: number,
   toolbarBottom: number,
+  topGap: number = TREE_TOOLBAR_GAP,
+  bottomGap: number = TREE_BOTTOM_PADDING,
 ): number {
-  return Math.max(0, height - usableTreeTop(toolbarBottom) - TREE_BOTTOM_PADDING);
+  return Math.max(
+    0,
+    height - usableTreeTop(toolbarBottom, topGap) - bottomGap,
+  );
 }
 
 export function computeTreeViewportFit(
@@ -83,10 +102,17 @@ export function computeTreeViewportFit(
     focusNode,
     nodeCount,
     allowSmall = false,
+    topGap = TREE_TOOLBAR_GAP,
+    bottomGap = TREE_BOTTOM_PADDING,
   } = input;
 
-  const usableTop = usableTreeTop(toolbarBottom);
-  const usableHeight = usableTreeHeight(height, toolbarBottom);
+  const usableTop = usableTreeTop(toolbarBottom, topGap);
+  const usableHeight = usableTreeHeight(
+    height,
+    toolbarBottom,
+    topGap,
+    bottomGap,
+  );
   const usableWidth = Math.max(0, width - TREE_SIDE_PADDING * 2);
   const scaleX = usableWidth / (bounds.width || 800);
   const scaleY = usableHeight / (bounds.height || 600);
@@ -129,13 +155,88 @@ export function computeTreeViewportFit(
   };
 }
 
+/**
+ * Fits the whole visible branch while keeping the selected card at the exact
+ * center of the usable canvas. Unlike a plain fit, this guarantees the focused
+ * node stays centered even when its branch is asymmetric.
+ */
+export function computeFocusCenteredFit(
+  input: TreeFocusCenteredFitInput,
+): TreeViewportFitResult {
+  const {
+    width,
+    height,
+    toolbarBottom,
+    bounds,
+    focusNode,
+    nodeCount,
+    allowSmall = false,
+    topGap = TREE_TOOLBAR_GAP,
+    bottomGap = TREE_BOTTOM_PADDING,
+  } = input;
+  const usableTop = usableTreeTop(toolbarBottom, topGap);
+  const usableHeight = usableTreeHeight(
+    height,
+    toolbarBottom,
+    topGap,
+    bottomGap,
+  );
+  const usableWidth = Math.max(0, width - TREE_SIDE_PADDING * 2);
+  const focusCenterX = focusNode.x + TREE_CARD_CENTER_X;
+  const focusCenterY = focusNode.y + TREE_CARD_CENTER_Y;
+  const halfWidth = Math.max(
+    1,
+    focusCenterX - bounds.minX,
+    bounds.maxX - focusCenterX,
+  );
+  const halfHeight = Math.max(
+    1,
+    focusCenterY - bounds.minY,
+    bounds.maxY - focusCenterY,
+  );
+  const fitZoom = Math.min(
+    usableWidth / (halfWidth * 2),
+    usableHeight / (halfHeight * 2),
+  );
+  // Keep the two ancestor levels below the toolbar on small screens. If the
+  // branch is still too large, the selected card stays centered and the rest of
+  // the branch can be panned or zoomed.
+  const minZoom = allowSmall ? 0.35 : 0.55;
+  const zoom = Math.min(Math.max(fitZoom, minZoom), 1.1);
+
+  return {
+    panX: width / 2 - focusCenterX * zoom,
+    panY: usableTop + usableHeight / 2 - focusCenterY * zoom,
+    zoom,
+    usableTop,
+    usableHeight,
+    mode:
+      nodeCount <= 1
+        ? 'single'
+        : fitZoom >= minZoom
+          ? 'fit'
+          : 'focus',
+  };
+}
+
 export function computeTreeCenterPan(input: TreeCenterInput): TreeCenterResult {
-  const { width, height, toolbarBottom, node, zoom, mobile } = input;
-  const usableTop = usableTreeTop(toolbarBottom);
-  const usableHeight = usableTreeHeight(height, toolbarBottom);
-  const focusY = mobile
-    ? usableTop + usableHeight * 0.38
-    : usableTop + usableHeight / 2;
+  const {
+    width,
+    height,
+    toolbarBottom,
+    topGap = TREE_TOOLBAR_GAP,
+    bottomGap = TREE_BOTTOM_PADDING,
+    node,
+    zoom,
+  } = input;
+  const usableTop = usableTreeTop(toolbarBottom, topGap);
+  const usableHeight = usableTreeHeight(
+    height,
+    toolbarBottom,
+    topGap,
+    bottomGap,
+  );
+  const focusY = usableTop + usableHeight / 2;
 
   return {
     panX: width / 2 - (node.x + TREE_CARD_CENTER_X) * zoom,

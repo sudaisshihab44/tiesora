@@ -25,6 +25,15 @@ interface TreeControlsProps {
   onAddNewMember?: () => void;
   onImportFamilyTree?: () => void;
   toolbarRef?: React.RefObject<HTMLDivElement | null>;
+  generationFrom: number;
+  generationTo: number;
+  generationLevels: number[];
+  rangeNote?: string | null;
+  onGenerationRangeChange: (
+    from: number,
+    to: number,
+    changed: 'from' | 'to' | 'preset',
+  ) => void;
 }
 
 export const TreeControls: React.FC<TreeControlsProps> = ({
@@ -40,8 +49,22 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   onAddNewMember,
   onImportFamilyTree,
   toolbarRef,
+  generationFrom,
+  generationTo,
+  generationLevels,
+  rangeNote,
+  onGenerationRangeChange,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
+
+  const rangeOptions = generationLevels.length > 0
+    ? generationLevels
+    : [generationFrom, generationTo];
+  const presets = [
+    { label: '1–5', from: 1, to: 5 },
+    { label: '3–7', from: 3, to: 7 },
+    { label: '6–10', from: 6, to: 10 },
+  ];
 
   const filteredPeople = searchQuery.trim()
     ? people
@@ -67,7 +90,7 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
             <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
             <input
               type="text"
-              placeholder="Find member in Gen 1–5…"
+              placeholder="Find member…"
               value={searchQuery}
               onChange={(e) => { onSearchChange(e.target.value); setIsSearchOpen(true); }}
               onFocus={() => setIsSearchOpen(true)}
@@ -102,18 +125,88 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
           {isSearchOpen && searchQuery.trim() && filteredPeople.length === 0 && (
             <div className="absolute top-full left-0 mt-1 w-56 bg-white border border-stone-200 rounded-xl shadow-lg px-3 py-2.5 z-50">
               <p className="text-[11px] text-stone-600">
-                No matching member in Generations 1–5.
+                No matching member.
               </p>
               <p className="text-[10px] text-stone-400 mt-1">
-                Later generations remain stored but are not shown in this tree.
+                Try another name or spelling.
               </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* ── Row 2 (right side on desktop): Zoom + Add ── */}
-      <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+      {/* ── Row 2 (right side on desktop): Range + Zoom + Add ── */}
+      <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto shrink-0">
+        {/* Generation range. Two compact selects, presets, and a short repair note. */}
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200/80 bg-white/95 px-2 py-1.5 shadow-sm">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+            Gen
+          </span>
+          <select
+            aria-label="Generation from"
+            data-generation-from
+            value={generationFrom}
+            onChange={(event) =>
+              onGenerationRangeChange(
+                Number(event.target.value),
+                generationTo,
+                'from',
+              )
+            }
+            className="h-6 rounded-md border border-stone-200 bg-white px-1 text-[11px] font-semibold text-stone-700 outline-none focus:border-emerald-700"
+          >
+            {rangeOptions.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+          <span className="text-[11px] font-bold text-stone-400">–</span>
+          <select
+            aria-label="Generation to"
+            data-generation-to
+            value={generationTo}
+            onChange={(event) =>
+              onGenerationRangeChange(
+                generationFrom,
+                Number(event.target.value),
+                'to',
+              )
+            }
+            className="h-6 rounded-md border border-stone-200 bg-white px-1 text-[11px] font-semibold text-stone-700 outline-none focus:border-emerald-700"
+          >
+            {rangeOptions.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+          <div className="ml-0.5 flex flex-wrap items-center gap-1">
+            {presets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                data-range-preset={`${preset.from}-${preset.to}`}
+                onClick={() =>
+                  onGenerationRangeChange(preset.from, preset.to, 'preset')
+                }
+                className="rounded-md border border-stone-200 bg-stone-50 px-1.5 py-1 text-[10px] font-semibold text-stone-600 transition-colors hover:border-emerald-700/50 hover:bg-emerald-50 hover:text-emerald-900"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          {rangeNote && (
+            <span
+              role="status"
+              data-range-note
+              className="basis-full text-[10px] font-medium leading-tight text-amber-700"
+            >
+              {rangeNote}
+            </span>
+          )}
+        </div>
+
         {/* Zoom Controls */}
         <div className="flex items-center bg-white/95 backdrop-blur-md p-1 rounded-xl border border-stone-200/80 shadow-sm text-stone-700">
           <button onClick={onZoomOut} title="Zoom Out" className="p-1.5 hover:bg-stone-100 rounded-lg transition-colors">

@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { FamilyPerson } from '../../types';
 import { FamilyImage } from '../common/FamilyImage';
-import { Heart, UserPlus, Compass, Edit3 } from 'lucide-react';
+import { UserPlus, Compass, Edit3 } from 'lucide-react';
 
 interface PersonCardProps {
   person: FamilyPerson;
@@ -11,6 +11,7 @@ interface PersonCardProps {
   hasChildren?: boolean;
   isCollapsed?: boolean;
   onSelect: (person: FamilyPerson) => void;
+  onOpenProfile?: (person: FamilyPerson) => void;
   onAddRelative?: (person: FamilyPerson) => void;
   onExploreRelationship?: (person: FamilyPerson) => void;
   onToggleCollapse?: (personId: string) => void;
@@ -25,11 +26,48 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
   hasChildren,
   isCollapsed,
   onSelect,
+  onOpenProfile,
   onAddRelative,
   onExploreRelationship,
   onToggleCollapse,
   onEdit,
 }) => {
+  const clickTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const handleClick = (event: React.MouseEvent) => {
+    if (event.detail > 1) return;
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null;
+      onSelect(person);
+    }, 220);
+  };
+
+  const handleDoubleClick = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+    if (onOpenProfile) {
+      onOpenProfile(person);
+    } else {
+      onSelect(person);
+    }
+  };
+
   const birthYear = person.birth_date ? person.birth_date.substring(0, 4) : '';
   const deathYear = person.death_date ? person.death_date.substring(0, 4) : '';
   const isDeceased = person.living_status === 'deceased';
@@ -55,7 +93,9 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
 
   return (
     <div
-      onClick={() => onSelect(person)}
+      onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
+      title={`${person.display_name} · Gen ${person.generation_level} · Click to focus, double-click for full profile`}
       className={`relative w-[240px] h-[110px] bg-white rounded-xl border transition-all duration-200 cursor-pointer select-none text-left p-3.5 flex flex-col justify-between group ${
         isSelected
           ? 'ring-2 ring-emerald-700 border-emerald-700 shadow-md'
@@ -100,7 +140,7 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
 
         {/* Name and Meta */}
         <div className="min-w-0 flex-1">
-          <h4 className="text-sm font-semibold text-stone-900 truncate tracking-tight">
+          <h4 className="text-[15px] font-bold text-stone-900 truncate tracking-tight">
             {person.display_name}
           </h4>
           <p className="text-xs text-stone-500 truncate tabular-nums mt-0.5">
@@ -116,8 +156,8 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
 
       {/* Bottom Action Strip */}
       <div className="flex items-center justify-between pt-1 border-t border-stone-100 text-[11px] text-stone-500">
-        <span className="text-[10px] text-stone-400 font-medium">
-          Gen {person.generation_level}
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900/80">
+          GEN {person.generation_level}
         </span>
 
         {/* Contextual Action Buttons */}
@@ -128,6 +168,7 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
                 e.stopPropagation();
                 onAddRelative(person);
               }}
+              onDoubleClick={(e) => e.stopPropagation()}
               title="Add Relative"
               className="p-1 hover:text-emerald-800 hover:bg-emerald-50 rounded transition-colors"
             >
@@ -141,6 +182,7 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
                 e.stopPropagation();
                 onExploreRelationship(person);
               }}
+              onDoubleClick={(e) => e.stopPropagation()}
               title="Find Relationship Path"
               className="p-1 hover:text-emerald-800 hover:bg-emerald-50 rounded transition-colors"
             >
@@ -154,6 +196,7 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
                 e.stopPropagation();
                 onEdit(person);
               }}
+              onDoubleClick={(e) => e.stopPropagation()}
               title="Edit Profile"
               className="p-1 hover:text-emerald-800 hover:bg-emerald-50 rounded transition-colors"
             >
@@ -170,6 +213,7 @@ const PersonCardComponent: React.FC<PersonCardProps> = ({
             e.stopPropagation();
             onToggleCollapse(person.id);
           }}
+          onDoubleClick={(e) => e.stopPropagation()}
           title={isCollapsed ? 'Expand Children Branch' : 'Collapse Children Branch'}
           className="absolute -bottom-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-white border border-stone-300 text-stone-600 shadow-xs flex items-center justify-center text-xs hover:border-emerald-700 hover:text-emerald-800 hover:scale-105 transition-all z-10"
         >

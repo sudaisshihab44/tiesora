@@ -1,8 +1,11 @@
 import {
   computeFocusTree,
-  computeGenerationWindow,
   findConfiguredHomePerson,
+  findNearestPersonInRange,
   isHomeOnlyTreeView,
+  normalizeGenerationRange,
+  rangeForGeneration,
+  rangeForGenerations,
 } from './focusTree';
 import type { FamilyPerson, Relationship } from '../types';
 
@@ -218,59 +221,102 @@ export function runFocusTreeTestSuite(): {
   }
 
   {
-    const levels = Array.from({ length: 10 }, (_, index) => index + 1);
-    const homeWindow = computeGenerationWindow(1, levels);
-    const middleWindow = computeGenerationWindow(3, levels);
-    const lateWindow = computeGenerationWindow(8, levels);
+    const homeRange = rangeForGeneration(1, 10);
+    const middleRange = rangeForGeneration(3, 10);
+    const lateRange = rangeForGeneration(7, 10);
+    const bottomRange = rangeForGeneration(10, 10);
     results.push({
-      title: 'Tree window is fixed to Generations 1–5',
-      expected: '1-5 / 1-5 / 1-5',
-      actual: `${homeWindow.start}-${homeWindow.end} / ${middleWindow.start}-${middleWindow.end} / ${lateWindow.start}-${lateWindow.end}`,
+      title: 'Generation range defaults to a centered five-level window',
+      expected: '1-5 / 1-5 / 5-9 / 6-10',
+      actual: `${homeRange.from}-${homeRange.to} / ${middleRange.from}-${middleRange.to} / ${lateRange.from}-${lateRange.to} / ${bottomRange.from}-${bottomRange.to}`,
       passed:
-        homeWindow.start === 1 &&
-        homeWindow.end === 5 &&
-        middleWindow.start === 1 &&
-        middleWindow.end === 5 &&
-        lateWindow.start === 1 &&
-        lateWindow.end === 5,
-    });
-    results.push({
-      title: 'Window limits for Darvesh root',
-      expected: '0 ancestors / 4 descendants',
-      actual: `${homeWindow.ancestorLimit} / ${homeWindow.descendantLimit}`,
-      passed:
-        homeWindow.ancestorLimit === 0 && homeWindow.descendantLimit === 4,
-    });
-    results.push({
-      title: 'Window limits for a middle-generation focus',
-      expected: '2 ancestors / 2 descendants',
-      actual: `${middleWindow.ancestorLimit} / ${middleWindow.descendantLimit}`,
-      passed:
-        middleWindow.ancestorLimit === 2 &&
-        middleWindow.descendantLimit === 2,
-    });
-    results.push({
-      title: 'A focus beyond Generation 5 is clamped to the fixed tree limit',
-      expected: '4 ancestors / 0 descendants',
-      actual: `${lateWindow.ancestorLimit} / ${lateWindow.descendantLimit}`,
-      passed:
-        lateWindow.ancestorLimit === 4 &&
-        lateWindow.descendantLimit === 0,
+        homeRange.from === 1 &&
+        homeRange.to === 5 &&
+        middleRange.from === 1 &&
+        middleRange.to === 5 &&
+        lateRange.from === 5 &&
+        lateRange.to === 9 &&
+        bottomRange.from === 6 &&
+        bottomRange.to === 10,
     });
   }
 
   {
-    const levels = [1, 2, 3];
-    const window = computeGenerationWindow(2, levels);
+    const tooWideFrom = normalizeGenerationRange(1, 8, 10, 'from');
+    const tooWideTo = normalizeGenerationRange(3, 10, 10, 'to');
+    const invertedFrom = normalizeGenerationRange(6, 4, 10, 'from');
+    const invertedTo = normalizeGenerationRange(6, 4, 10, 'to');
+    results.push({
+      title: 'Range selector caps spans at five generations',
+      expected: '1-5 capped / 6-10 capped',
+      actual: `${tooWideFrom.from}-${tooWideFrom.to} ${tooWideFrom.note} / ${tooWideTo.from}-${tooWideTo.to} ${tooWideTo.note}`,
+      passed:
+        tooWideFrom.from === 1 &&
+        tooWideFrom.to === 5 &&
+        Boolean(tooWideFrom.note) &&
+        tooWideTo.from === 6 &&
+        tooWideTo.to === 10 &&
+        Boolean(tooWideTo.note),
+    });
+    results.push({
+      title: 'Range selector prevents From being greater than To',
+      expected: '6-6 / 4-4',
+      actual: `${invertedFrom.from}-${invertedFrom.to} / ${invertedTo.from}-${invertedTo.to}`,
+      passed:
+        invertedFrom.from === 6 &&
+        invertedFrom.to === 6 &&
+        invertedTo.from === 4 &&
+        invertedTo.to === 4,
+    });
+  }
+
+  {
+    const small = rangeForGeneration(2, 3);
     results.push({
       title: 'Small families use their available generation range',
-      expected: '1-3 / 1 ancestor / 1 descendant',
-      actual: `${window.start}-${window.end} / ${window.ancestorLimit} / ${window.descendantLimit}`,
+      expected: '1-3',
+      actual: `${small.from}-${small.to}`,
+      passed: small.from === 1 && small.to === 3,
+    });
+  }
+
+  {
+    const pathRange = rangeForGenerations([1, 2, 3, 4, 5, 8], 10, 1);
+    const shortPath = rangeForGenerations([4, 5, 6], 10, 4);
+    results.push({
+      title: 'Path ranges cover the path when it fits in five levels',
+      expected: '1-5 best-effort / 4-6 exact',
+      actual: `${pathRange.from}-${pathRange.to} / ${shortPath.from}-${shortPath.to}`,
       passed:
-        window.start === 1 &&
-        window.end === 3 &&
-        window.ancestorLimit === 1 &&
-        window.descendantLimit === 1,
+        pathRange.from === 1 &&
+        pathRange.to === 5 &&
+        shortPath.from === 4 &&
+        shortPath.to === 6,
+    });
+  }
+
+  {
+    const rangePeople = [
+      person('p1', 'Person One', 'male', 1),
+      person('p3a', 'Person Three A', 'female', 3),
+      person('p3b', 'Person Three B', 'male', 3),
+      person('p5', 'Person Five', 'female', 5),
+    ];
+    const rangeLevels = new Map(
+      rangePeople.map((item) => [item.id, item.generation_level]),
+    );
+    const focus = person('p8', 'Person Eight', 'male', 8);
+    const nearest = findNearestPersonInRange(
+      rangePeople,
+      rangeLevels,
+      focus,
+      { from: 1, to: 5 },
+    );
+    results.push({
+      title: 'Range change chooses the nearest person, never a random one',
+      expected: 'p5',
+      actual: nearest?.id ?? 'missing',
+      passed: nearest?.id === 'p5',
     });
   }
 
