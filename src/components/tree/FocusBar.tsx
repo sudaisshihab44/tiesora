@@ -42,6 +42,8 @@ interface FocusBarProps {
   onGoHome: () => void;
   homeOnly?: boolean;
   onShowChildren?: () => void;
+  viewMode?: 'focus' | 'range';
+  allowExpansion?: boolean;
 }
 
 function ancestorGenerationLabel(depth: number): string {
@@ -88,6 +90,8 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   onGoHome,
   homeOnly = false,
   onShowChildren,
+  viewMode = 'focus',
+  allowExpansion = true,
 }) => {
   const canExpandAncestors = maxAncestorDepth > ancestorDepth;
   const canCollapseAncestors = ancestorDepth > minAncestorDepth;
@@ -105,7 +109,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
                 <Crosshair className="w-3 h-3" />
-                Focused view
+                {viewMode === 'range' ? 'Range view' : 'Focused view'}
               </span>
               <span className="text-stone-300">·</span>
               <span className="text-[10px] font-medium text-stone-400 flex items-center gap-1">
@@ -173,7 +177,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
                 No recorded children
               </span>
             )
-          ) : (
+          ) : allowExpansion ? (
             <>
           {canExpandAncestors ? (
             <button
@@ -255,7 +259,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             </button>
           )}
             </>
-          )}
+          ) : null}
 
           <button
             type="button"

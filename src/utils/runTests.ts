@@ -1,6 +1,7 @@
 import { runRelationshipTestSuite } from './relationshipEngine.test';
 import { runFocusTreeTestSuite } from './focusTree.test';
 import { runTreeViewportTestSuite } from './treeViewport.test';
+import { runTreeLayoutTestSuite } from './treeLayout.test';
 import { runAssistantEngineTestSuite } from './assistantEngine.test';
 import { runDbMapperTestSuite } from '../services/db/mappers.test';
 
@@ -41,15 +42,18 @@ printSuite('Focus Tree', focus);
 const viewport = runTreeViewportTestSuite();
 printSuite('Tree Viewport', viewport);
 
+const treeLayout = runTreeLayoutTestSuite();
+printSuite('Tree Layout', treeLayout);
+
 const assistant = runAssistantEngineTestSuite();
 printSuite('Heritage Inquiries', assistant);
 
 const mappers = runDbMapperTestSuite();
 printSuite('Supabase Data Mappers', mappers);
 
-const total = relationship.total + focus.total + viewport.total + assistant.total + mappers.total;
-const passed = relationship.passed + focus.passed + viewport.passed + assistant.passed + mappers.passed;
-const failed = relationship.failed + focus.failed + viewport.failed + assistant.failed + mappers.failed;
+const total = relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
+const passed = relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
+const failed = relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
 
 console.log('\n=========================================');
 console.log(`Total: ${total} | Passed: ${passed} | Failed: ${failed}`);

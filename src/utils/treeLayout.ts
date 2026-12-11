@@ -453,3 +453,242 @@ export function computeTreeLayout(
     generationLevels,
   };
 }
+
+/**
+ * Compact generation-grid layout for Range View.
+ *
+ * Every person stays in their recorded generation band, but each band wraps
+ * into multiple rows instead of one very wide row. People are ordered by their
+ * normal family-tree x position so relatives remain close together. This keeps
+ * a 500+ card range compact enough to fit as an overview while still rendering
+ * every card and every relationship edge.
+ */
+export function computeRangeLayout(
+  people: FamilyPerson[],
+  relationships: Relationship[],
+  generationLabels: Record<number, string> = {},
+): TreeLayoutResult {
+  if (people.length === 0) {
+    return {
+      nodes: [],
+      edges: [],
+      bounds: { minX: 0, maxX: 800, minY: 0, maxY: 600, width: 800, height: 600 },
+      generationLevels: [],
+    };
+  }
+
+  // The normal tree layout supplies a stable family-aware ordering.
+  const base = computeTreeLayout(people, relationships, new Set(), generationLabels);
+  const baseX = new Map(base.nodes.map((node) => [node.person.id, node.x]));
+  const baseY = new Map(base.nodes.map((node) => [node.person.id, node.y]));
+
+  const maxPerRow = Math.min(
+    26,
+    Math.max(8, Math.ceil(Math.sqrt(people.length))),
+  );
+  const columnStep = CARD_WIDTH + SPOUSE_GAP;
+  const rowStep = CARD_HEIGHT + 60;
+  const bandGap = 90;
+  const maxRowWidth = maxPerRow * columnStep - SPOUSE_GAP;
+  const positions = new Map<string, { x: number; y: number }>();
+  const generationLevels: TreeLayoutResult['generationLevels'] = [];
+
+  const levels = [
+    ...new Set(people.map((person) => person.generation_level || 1)),
+  ].sort((a, b) => a - b);
+  let bandTop = BASE_Y;
+
+  for (const level of levels) {
+    const levelPeople = people
+      .filter((person) => (person.generation_level || 1) === level)
+      .sort(
+        (a, b) =>
+          (baseX.get(a.id) ?? 0) - (baseX.get(b.id) ?? 0) ||
+          (baseY.get(a.id) ?? 0) - (baseY.get(b.id) ?? 0) ||
+          byLevelThenName(a, b),
+      );
+    const rowCount = Math.ceil(levelPeople.length / maxPerRow);
+
+    generationLevels.push({
+      level,
+      label:
+        generationLabels[level] ||
+        (level === 1
+          ? 'Generation I · Earliest ancestors'
+          : `Generation ${level}`),
+      y: bandTop - 45,
+      labelX: GENERATION_LABEL_INSET,
+      labelWidth: GENERATION_LABEL_WIDTH,
+    });
+
+    for (let row = 0; row < rowCount; row += 1) {
+      const rowPeople = levelPeople.slice(
+        row * maxPerRow,
+        (row + 1) * maxPerRow,
+      );
+      const rowWidth =
+        rowPeople.length * columnStep - (rowPeople.length > 0 ? SPOUSE_GAP : 0);
+      const startX =
+        GENERATION_LABEL_MARGIN + Math.max(0, (maxRowWidth - rowWidth) / 2);
+      rowPeople.forEach((person, index) => {
+        positions.set(person.id, {
+          x: startX + index * columnStep,
+          y: bandTop + row * rowStep,
+        });
+      });
+    }
+
+    bandTop += rowCount * rowStep + bandGap;
+  }
+
+  const peopleMap = new Map(people.map((person) => [person.id, person]));
+  const parentsOf = new Map<string, string[]>();
+  const childrenOf = new Map<string, string[]>();
+  const spousesOf = new Map<string, string[]>();
+
+  const addTo = (map: Map<string, string[]>, key: string, value: string) => {
+    const values = map.get(key) || [];
+    if (!values.includes(value)) values.push(value);
+    map.set(key, values);
+  };
+
+  for (const relationship of relationships) {
+    const {
+      source_person_id: source,
+      target_person_id: target,
+      relationship_type: type,
+    } = relationship;
+    if (source === target || !peopleMap.has(source) || !peopleMap.has(target)) {
+      continue;
+    }
+    if (PARENT_TYPES.includes(type)) {
+      addTo(childrenOf, source, target);
+      addTo(parentsOf, target, source);
+    } else if (SPOUSE_TYPES.includes(type)) {
+      addTo(spousesOf, source, target);
+      addTo(spousesOf, target, source);
+    }
+  }
+
+  const invalidSpousePair = (a: string, b: string): boolean => {
+    if (a === b) return true;
+    const personA = peopleMap.get(a);
+    const personB = peopleMap.get(b);
+    if (
+      personA &&
+      personB &&
+      Math.abs(
+        (personA.generation_level || 1) - (personB.generation_level || 1),
+      ) > 1
+    ) {
+      return true;
+    }
+    if ((parentsOf.get(a) || []).includes(b)) return true;
+    if ((parentsOf.get(b) || []).includes(a)) return true;
+
+    const aChildren = childrenOf.get(a) || [];
+    const bSpouses = spousesOf.get(b) || [];
+    if (aChildren.some((child) => bSpouses.includes(child))) return true;
+
+    const bChildren = childrenOf.get(b) || [];
+    const aSpouses = spousesOf.get(a) || [];
+    if (bChildren.some((child) => aSpouses.includes(child))) return true;
+
+    return false;
+  };
+
+  const nodes: TreeCoordinateNode[] = base.nodes.map((node) => {
+    const position = positions.get(node.person.id) || { x: 0, y: BASE_Y };
+    return { ...node, x: position.x, y: position.y };
+  });
+
+  const edges: TreeEdge[] = [];
+  const processedSpousePairs = new Set<string>();
+  const processedEdges = new Set<string>();
+
+  for (const relationship of relationships) {
+    const {
+      source_person_id: source,
+      target_person_id: target,
+      relationship_type: type,
+    } = relationship;
+    if (source === target) continue;
+
+    const isSpouse = SPOUSE_TYPES.includes(type);
+    const isParent = PARENT_TYPES.includes(type);
+    if (!isSpouse && !isParent) continue;
+
+    const sourcePos = positions.get(source);
+    const targetPos = positions.get(target);
+    if (!sourcePos || !targetPos) continue;
+
+    if (isSpouse) {
+      if (invalidSpousePair(source, target)) continue;
+
+      const pairKey = [source, target].sort().join('|');
+      if (processedSpousePairs.has(pairKey)) continue;
+      processedSpousePairs.add(pairKey);
+
+      const leftPos = sourcePos.x < targetPos.x ? sourcePos : targetPos;
+      const rightPos = sourcePos.x < targetPos.x ? targetPos : sourcePos;
+      edges.push({
+        id: relationship.id,
+        sourceId: source,
+        targetId: target,
+        sourceX: leftPos.x + CARD_WIDTH,
+        sourceY: leftPos.y + CARD_HEIGHT / 2,
+        targetX: rightPos.x,
+        targetY: rightPos.y + CARD_HEIGHT / 2,
+        type,
+        status: relationship.relationship_status,
+        label: 'Spouse',
+      });
+      continue;
+    }
+
+    const edgeKey = `${type}:${source}:${target}`;
+    if (processedEdges.has(edgeKey)) continue;
+    processedEdges.add(edgeKey);
+
+    edges.push({
+      id: relationship.id,
+      sourceId: source,
+      targetId: target,
+      sourceX: sourcePos.x + CARD_WIDTH / 2,
+      sourceY: sourcePos.y + CARD_HEIGHT,
+      targetX: targetPos.x + CARD_WIDTH / 2,
+      targetY: targetPos.y,
+      type,
+      status: relationship.relationship_status,
+      label:
+        type === 'adoptive_parent'
+          ? 'Adoptive'
+          : type === 'step_parent'
+            ? 'Step'
+            : undefined,
+    });
+  }
+
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const node of nodes) {
+    maxX = Math.max(maxX, node.x + CARD_WIDTH);
+    minY = Math.min(minY, node.y);
+    maxY = Math.max(maxY, node.y + CARD_HEIGHT);
+  }
+
+  return {
+    nodes,
+    edges,
+    bounds: {
+      minX: 0,
+      maxX: maxX + 100,
+      minY: Math.max(0, minY - 80),
+      maxY: maxY + 120,
+      width: maxX + 100,
+      height: maxY - minY + 200,
+    },
+    generationLevels,
+  };
+}

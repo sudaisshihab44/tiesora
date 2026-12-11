@@ -34,6 +34,8 @@ interface TreeControlsProps {
     to: number,
     changed: 'from' | 'to' | 'preset',
   ) => void;
+  viewMode: 'focus' | 'range';
+  onViewModeChange: (mode: 'focus' | 'range') => void;
 }
 
 export const TreeControls: React.FC<TreeControlsProps> = ({
@@ -54,6 +56,8 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   generationLevels,
   rangeNote,
   onGenerationRangeChange,
+  viewMode,
+  onViewModeChange,
 }) => {
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
 
@@ -137,6 +141,38 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
 
       {/* ── Row 2 (right side on desktop): Range + Zoom + Add ── */}
       <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto shrink-0">
+        {/* Focused / Range view switch */}
+        <div className="flex items-center rounded-xl border border-stone-200/80 bg-white/95 p-0.5 shadow-sm">
+          <button
+            type="button"
+            data-tree-mode="focus"
+            aria-pressed={viewMode === 'focus'}
+            onClick={() => onViewModeChange('focus')}
+            title="Focused View: show the selected person's family branch"
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+              viewMode === 'focus'
+                ? 'bg-emerald-800 text-white'
+                : 'text-stone-500 hover:bg-stone-100'
+            }`}
+          >
+            Focus
+          </button>
+          <button
+            type="button"
+            data-tree-mode="range"
+            aria-pressed={viewMode === 'range'}
+            onClick={() => onViewModeChange('range')}
+            title="Range View: show every person and relationship in the selected generations"
+            className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+              viewMode === 'range'
+                ? 'bg-emerald-800 text-white'
+                : 'text-stone-500 hover:bg-stone-100'
+            }`}
+          >
+            Range
+          </button>
+        </div>
+
         {/* Generation range. Two compact selects, presets, and a short repair note. */}
         <div className="flex flex-wrap items-center gap-1 rounded-xl border border-stone-200/80 bg-white/95 px-2 py-1.5 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">

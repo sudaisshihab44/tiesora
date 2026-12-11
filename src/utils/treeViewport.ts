@@ -39,6 +39,8 @@ export interface TreeViewportFitInput {
   focusNode?: TreeViewportNode;
   nodeCount: number;
   allowSmall?: boolean;
+  /** Explicit floor for fit zoom; overrides the allowSmall default. */
+  minZoom?: number;
 }
 
 export interface TreeViewportFitResult {
@@ -117,7 +119,7 @@ export function computeTreeViewportFit(
   const scaleX = usableWidth / (bounds.width || 800);
   const scaleY = usableHeight / (bounds.height || 600);
   const fitZoom = Math.min(scaleX, scaleY);
-  const minZoom = allowSmall ? 0.35 : 0.55;
+  const minZoom = input.minZoom ?? (allowSmall ? 0.35 : 0.55);
   const zoom = Math.min(Math.max(fitZoom, minZoom), 1.1);
   const centerX = (bounds.minX + bounds.maxX) / 2;
   const centerY = (bounds.minY + bounds.maxY) / 2;

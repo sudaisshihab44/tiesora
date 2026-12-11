@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react';
 import { FamilyPerson, Relationship } from '../../types';
-import { computeTreeLayout } from '../../utils/treeLayout';
+import { computeRangeLayout, computeTreeLayout } from '../../utils/treeLayout';
 import {
   computeFocusCenteredFit,
   computeTreeCenterPan,
@@ -89,6 +89,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const [generationFrom, setGenerationFrom] = useState(1);
   const [generationTo, setGenerationTo] = useState(5);
   const [rangeNote, setRangeNote] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'focus' | 'range'>('focus');
 
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
@@ -164,7 +165,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       const pointX = clientX - rect.left;
       const pointY = clientY - rect.top;
       const previousZoom = zoomRef.current;
-      const nextZoom = Math.min(Math.max(previousZoom * factor, 0.35), 2);
+      const minZoom = viewMode === 'range' ? 0.04 : 0.35;
+      const nextZoom = Math.min(Math.max(previousZoom * factor, minZoom), 2);
       if (nextZoom === previousZoom) return;
       const previousPan = panRef.current;
       updateView(
@@ -175,7 +177,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
         nextZoom,
       );
     },
-    [updateView],
+    [updateView, viewMode],
   );
 
   const generationLevels = useMemo(
@@ -216,12 +218,14 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     ? generationLevels.get(focusPerson.id) ?? focusPerson.generation_level ?? 1
     : 1;
 
-  const isHomeOnlyView = isHomeOnlyTreeView({
-    homeOnly,
-    focusPersonId: focusPerson?.id,
-    homePersonId: homePerson?.id,
-    pathNodeCount: pathHighlightIds.length,
-  });
+  const isHomeOnlyView =
+    viewMode === 'focus' &&
+    isHomeOnlyTreeView({
+      homeOnly,
+      focusPersonId: focusPerson?.id,
+      homePersonId: homePerson?.id,
+      pathNodeCount: pathHighlightIds.length,
+    });
 
   useEffect(() => {
     if (pathHighlightIds.length > 0) {
@@ -452,7 +456,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const canCollapseDescendants =
     visibleDescendantDepth > minDescendantDepth;
 
-  const generationLabels = useMemo(
+  const focusGenerationLabels = useMemo(
     () =>
       Object.fromEntries(
         generationOptions.map((option) => [
@@ -463,11 +467,40 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     [generationOptions],
   );
 
+  const rangeGenerationLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        availableGenerationLevels.map((level) => [
+          level,
+          `Generation ${level}`,
+        ]),
+      ) as Record<number, string>,
+    [availableGenerationLevels],
+  );
+
+  const generationLabels =
+    viewMode === 'range' ? rangeGenerationLabels : focusGenerationLabels;
+
   // Relationship Explorer path nodes are unioned into the focus branch so
   // "View on Family Tree" can show collateral connections without duplicating
   // people already present in the focus tree. Path nodes outside the current
   // five-generation window stay stored but are not rendered here.
-  const visiblePeople = useMemo(() => {
+  const rangeVisiblePeople = useMemo(
+    () =>
+      layoutPeople.filter((person) => {
+        const level =
+          generationLevels.get(person.id) ?? person.generation_level ?? 1;
+        return level >= generationWindow.start && level <= generationWindow.end;
+      }),
+    [
+      layoutPeople,
+      generationLevels,
+      generationWindow.start,
+      generationWindow.end,
+    ],
+  );
+
+  const focusVisiblePeople = useMemo(() => {
     const peopleById = new Map(
       focusTree.people
         .filter((person) => {
@@ -500,17 +533,28 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     generationWindow.end,
   ]);
 
+  const visiblePeople =
+    viewMode === 'range' ? rangeVisiblePeople : focusVisiblePeople;
+
   const emptyCollapsedIds = useMemo(() => new Set<string>(), []);
 
   const layout = useMemo(
     () =>
-      computeTreeLayout(
-        visiblePeople,
-        relationships,
-        emptyCollapsedIds,
-        generationLabels,
-      ),
-    [visiblePeople, relationships, emptyCollapsedIds, generationLabels],
+      viewMode === 'range'
+        ? computeRangeLayout(visiblePeople, relationships, generationLabels)
+        : computeTreeLayout(
+            visiblePeople,
+            relationships,
+            emptyCollapsedIds,
+            generationLabels,
+          ),
+    [
+      viewMode,
+      visiblePeople,
+      relationships,
+      emptyCollapsedIds,
+      generationLabels,
+    ],
   );
 
   const safeAreaTop = Math.max(
@@ -648,7 +692,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   );
 
   const fitToScreen = useCallback(
-    (allowSmall = false) => {
+    (allowSmall = false, minZoomOverride?: number) => {
       if (!containerRef.current || layout.nodes.length === 0) return;
       const width = containerRef.current.clientWidth;
       const height = containerRef.current.clientHeight;
@@ -665,6 +709,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
         focusNode,
         nodeCount: layout.nodes.length,
         allowSmall,
+        minZoom: minZoomOverride,
       });
 
       updateView({ x: fit.panX, y: fit.panY }, fit.zoom);
@@ -724,16 +769,33 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     fitToScreenRef.current = fitToScreen;
   }, [fitToScreen]);
 
-  const centerFocusRef = useRef(centerFocusInViewport);
+  const centerAutoView = useCallback(() => {
+    if (viewMode === 'range') {
+      // Range View is a compact generation grid; allow the smaller zoom needed
+      // to show the complete range.
+      fitToScreen(true, 0.04);
+    } else {
+      centerFocusInViewport();
+    }
+  }, [viewMode, fitToScreen, centerFocusInViewport]);
+
+  const centerAutoViewRef = useRef(centerAutoView);
   useEffect(() => {
-    centerFocusRef.current = centerFocusInViewport;
-  }, [centerFocusInViewport]);
+    centerAutoViewRef.current = centerAutoView;
+  }, [centerAutoView]);
 
   useEffect(() => {
     if (pathHighlightIds.length === 0) return;
     const frame = requestAnimationFrame(() => fitToScreenRef.current(true));
     return () => cancelAnimationFrame(frame);
   }, [pathHighlightIds, layout.nodes.length]);
+
+  // Switching modes or changing the range should show the whole selected range
+  // in Range View, or the focused window in Focused View.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => centerAutoViewRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [viewMode, generationFrom, generationTo]);
 
   const previousFocusRef = useRef<{
     id?: string;
@@ -755,12 +817,14 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       descendants: effectiveDescendantDepth,
     };
 
+    // Range View keeps the camera where the user put it. Card clicks center the
+    // chosen card in handleFocusPerson; range and mode changes fit the range.
+    if (viewMode === 'range') return;
+
     const frame = requestAnimationFrame(() => {
       if (focusChanged || depthChanged) {
-        // Keep the selected card at the exact center of the usable canvas while
-        // fitting the related branch around it. This is deliberately different
-        // from Fit, which fits the entire visible branch.
-        centerFocusRef.current();
+        // Focused View centers the selected branch.
+        centerAutoViewRef.current();
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -770,6 +834,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     effectiveDescendantDepth,
     isHomeOnlyView,
     layout.nodes.length,
+    viewMode,
   ]);
 
   const previousToolbarBottomRef = useRef<number | null>(null);
@@ -782,7 +847,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     if (!focusPerson) return;
 
     const frame = requestAnimationFrame(() => {
-      centerFocusRef.current();
+      centerAutoViewRef.current();
     });
     return () => cancelAnimationFrame(frame);
   }, [
@@ -793,14 +858,35 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   ]);
 
   // Re-center when the viewport changes or the mobile orientation changes.
+  const lastCanvasSizeRef = useRef({ width: 0, height: 0 });
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
+    lastCanvasSizeRef.current = {
+      width: container.clientWidth,
+      height: container.clientHeight,
+    };
     let frame = 0;
     const observer = new ResizeObserver(() => {
+      const next = {
+        width: container.clientWidth,
+        height: container.clientHeight,
+      };
+      const previous = lastCanvasSizeRef.current;
+      lastCanvasSizeRef.current = next;
+      // Range View keeps the user's zoom. A small height-only change comes from
+      // the FocusBar content reflowing, not from a real viewport change.
+      if (
+        viewMode === 'range' &&
+        previous.width === next.width &&
+        Math.abs(previous.height - next.height) < 48
+      ) {
+        return;
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        centerFocusRef.current();
+        centerAutoViewRef.current();
       });
     });
     observer.observe(container);
@@ -808,7 +894,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [focusPerson?.id, isHomeOnlyView, layout.nodes.length]);
+  }, [focusPerson?.id, isHomeOnlyView, layout.nodes.length, viewMode]);
 
   const handleZoomIn = () => {
     const container = containerRef.current;
@@ -825,6 +911,10 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   };
 
   const handleResetZoom = () => {
+    if (viewMode === 'range') {
+      fitToScreen(true, 0.04);
+      return;
+    }
     if (focusPerson) {
       centerOnPerson(focusPerson.id, 1);
       return;
@@ -925,10 +1015,11 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       const midX = (first.clientX + second.clientX) / 2 - (rect?.left ?? 0);
       const midY = (first.clientY + second.clientY) / 2 - (rect?.top ?? 0);
       const startZoom = touchStartRef.current.zoom;
+      const minZoom = viewMode === 'range' ? 0.04 : 0.35;
       const nextZoom = Math.min(
         Math.max(
           startZoom * (distance / touchStartRef.current.dist),
-          0.35,
+          minZoom,
         ),
         2,
       );
@@ -959,12 +1050,19 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
         setRangeNote(null);
       }
       focusPersonOnly(person);
+      if (viewMode === 'range') {
+        // Range View keeps the current zoom but brings the chosen card to the
+        // usable center. The range itself stays fully visible around it.
+        requestAnimationFrame(() => centerOnPerson(person.id));
+      }
     },
     [
       generationLevels,
       generationRange,
       generationMax,
       focusPersonOnly,
+      viewMode,
+      centerOnPerson,
     ],
   );
 
@@ -983,6 +1081,17 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       onClearPathHighlight?.();
     },
     [generationMax, onClearPathHighlight],
+  );
+
+  const handleViewModeChange = useCallback(
+    (mode: 'focus' | 'range') => {
+      setViewMode(mode);
+      setHomeOnly(false);
+      setIncrementalHome(false);
+      setRangeNote(null);
+      onClearPathHighlight?.();
+    },
+    [onClearPathHighlight],
   );
 
   const handleShowChildren = useCallback(() => {
@@ -1034,12 +1143,15 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     setGenerationTo(Math.min(5, generationMax));
     setRangeNote(null);
     rangeChangeFocusRef.current = false;
-    setHomeOnly(true);
+    setHomeOnly(viewMode === 'focus');
     setIncrementalHome(false);
     if (onFocusPerson) {
       onFocusPerson(homePerson);
     } else {
       onSelectPerson(homePerson);
+    }
+    if (viewMode === 'range') {
+      requestAnimationFrame(() => centerAutoViewRef.current());
     }
   };
 
@@ -1193,7 +1305,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
               onEdit={onEditPerson}
             />
 
-            {isSelected && !isHomeOnlyView &&
+            {isSelected && viewMode === 'focus' && !isHomeOnlyView &&
               (canExpandAncestors || canCollapseAncestors) && (
                 <div className="absolute -top-[22px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1">
                   {canExpandAncestors && (
@@ -1229,7 +1341,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
                 </div>
               )}
 
-            {isSelected && !isHomeOnlyView &&
+            {isSelected && viewMode === 'focus' && !isHomeOnlyView &&
               (canExpandDescendants || canCollapseDescendants) && (
                 <div className="absolute -bottom-[22px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1">
                   {canExpandDescendants && (
@@ -1279,6 +1391,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       onExploreRelationship,
       onEditPerson,
       isHomeOnlyView,
+      viewMode,
       canExpandAncestors,
       canCollapseAncestors,
       canExpandDescendants,
@@ -1329,12 +1442,16 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           onCenterFocus={() => {
             if (focusPerson) centerOnPerson(focusPerson.id);
           }}
-          onFitFocus={() => fitToScreen(true)}
+          onFitFocus={() =>
+            fitToScreen(true, viewMode === 'range' ? 0.04 : undefined)
+          }
           isHomePerson={isFocusHome}
           hasHomePerson={Boolean(homePerson)}
           onGoHome={handleGoHomePerson}
           homeOnly={isHomeOnlyView}
           onShowChildren={handleShowChildren}
+          viewMode={viewMode}
+          allowExpansion={viewMode === 'focus'}
         />
       )}
 
@@ -1348,7 +1465,9 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetZoom={handleResetZoom}
-          onFitToScreen={() => fitToScreen(true)}
+          onFitToScreen={() =>
+            fitToScreen(true, viewMode === 'range' ? 0.04 : undefined)
+          }
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           people={treePeople}
@@ -1360,6 +1479,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           generationLevels={availableGenerationLevels}
           rangeNote={rangeNote}
           onGenerationRangeChange={handleGenerationRangeChange}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
         />
 
         {showImportModal && (

@@ -1,10 +1,22 @@
-# Interactive Family Tree — Focus-Centered View
+# Interactive Family Tree — Focused View and Range View
 
-Status: updated 2026-12-10.
+Status: updated 2026-12-11.
 
-## One primary experience
+## Two interchangeable views
 
-The Interactive Tree is a single person-centered view.
+The Interactive Tree has two views that share the same data, generation range,
+canvas, and profile actions:
+
+- **Focused View** (default) — the selected person’s branch, with up to two
+  ancestor and three descendant generations inside the chosen range.
+- **Range View** — every person and every relationship edge inside the chosen
+  generation range, including disconnected branches and people with no recorded
+  children.
+
+The **Focus / Range** switch in the toolbar changes views without losing the
+selected person. The FocusBar header reads **FOCUSED VIEW** or **RANGE VIEW**.
+Range View hides the focused-card expansion arrows because the generation range
+selector already controls what is visible.
 
 Removed from the UI:
 
@@ -15,18 +27,20 @@ Removed from the UI:
 The remaining controls are:
 
 - Search any recorded member across every generation.
+- **Focus / Range** view switch.
 - **Gen [From] – [To]** range selector with presets **1–5**, **3–7**, **6–10**.
 - Zoom in / out.
 - Fit view.
 - Center the focused person.
 - Home person.
-- **+ children** on the initial Darvesh-only view.
+- **+ children** on the initial Darvesh-only Focused View.
 - Focused-card `↑ +/−` and `↓ +/−` controls to expand or collapse one
-  ancestor or descendant generation inside the selected range.
+  ancestor or descendant generation inside the selected range (Focused View
+  only).
 
 ## Darvesh-only entry and reset
 
-The tree always opens in a deliberate Darvesh-only state.
+The tree always opens in Focused View in a deliberate Darvesh-only state.
 
 - One card is visible: **Darvesh Mohammed**.
 - The card is centered, selected/highlighted, and marked **HOME**.
@@ -38,6 +52,8 @@ The tree always opens in a deliberate Darvesh-only state.
   up to three descendant generations.
 - Further `↓ +` arrows add one descendant generation at a time, up to the range.
 - The **Home** button returns to Darvesh and resets the range to Gen 1–5.
+- In Range View, **Home** returns to Darvesh and shows every Gen 1–5 record
+  instead of the single card.
 
 Clicking **Interactive Tree** always starts a fresh tree session:
 
@@ -86,9 +102,67 @@ The tree has an explicit **Gen From–To** display range.
   generations**, but never outside the selected range.
 - The range is a **display rule only**. No member or relationship is deleted.
 
+## Range View
+
+Range View is the all-relations mode for the chosen generations.
+
+- It renders every recorded person whose calculated generation is inside the
+  selected **From–To** range.
+- Every parent, adoptive, step, and valid spouse/partner edge between two
+  visible people is rendered, so siblings, cousins, and disconnected branches
+  all appear.
+- Each generation band wraps into multiple rows instead of one very wide row.
+  The layout stays compact enough to show the whole range, while every card and
+  edge is still present.
+- Generation labels stay at the left edge of each band, and every card keeps its
+  own **GEN N** label.
+- It does not depend on the focused person: Aamera Bi can be the selected card
+  while Ataulla Shariff’s children and grandchildren remain visible in the same
+  range.
+- Range changes still keep the focused person when they are inside the new
+  range. If they are outside, the deterministic nearest person is selected.
+- Switching to Range View clears the path highlight and transient expansion
+  state, then fits the whole selected range in the safe viewport.
+- Range View can zoom below the normal 35% readability floor (down to **4%**)
+  so the complete range fits. **Fit** and **Reset Zoom** return to that
+  full-range overview.
+- Range View renders no focused-card expansion arrows. The range selector is the
+  only visibility control.
+- Single click still selects a card and centers it in the usable canvas at the
+  current zoom; double-click still opens the profile drawer.
+- Home resets to Darvesh and Gen 1–5, showing all Gen 1–5 cards in Range View.
+
+Measured with the real family:
+
+- **Gen 1–5:** 123 cards in generations 1–5, fitted at about **27%** on
+  desktop and **9.2%** at 390px.
+- **Gen 6–10:** 552 cards in generations 6–10, fitted at about **14%** on
+  desktop and **4.8%** at 390px.
+- Switching to Range View takes about **1.1s**; switching to Gen 6–10 takes
+  about **1.6–2.6s**.
+- **0** overlapping cards, **0** cards above or below the safe area, **0**
+  cards outside it horizontally at fit, **0** console errors, and no page
+  overflow on desktop or 390px.
+- Clicking a card keeps the current zoom and centers that card; it no longer
+  resets the range overview.
+
+## Focused View
+
+Focused View is the person-centered mode.
+
+- The selected person is centered and their parents, siblings, spouse(s), and
+  children are laid out around them.
+- Up to two ancestor and three descendant generations are shown, never outside
+  the selected range.
+- The `↑ +/−` and `↓ +/−` controls on the selected card add or remove one
+  generation at a time.
+- Automatic framing prefers a readable whole-branch fit; if the branch is too
+  wide, the selected card stays centered at a 35% view.
+
 The selected card is centered in the usable canvas, and the visible branch is
 fitted around it. The **center** control re-centers the selected person, and
-**Fit** can show the whole visible branch.
+**Fit** can show the whole visible branch. In Range View, **Fit** shows the
+whole selected range.
 
 The dashboard “Tree generations 5” stat now matches the five-generation maximum
 range.
@@ -184,13 +258,17 @@ in both directions are displayed once in the profile drawer.
 ## Large-tree behavior
 
 - The 675-member family never renders all members by default.
-- The default entry is the single Darvesh Mohammed card.
+- The default entry is the single Darvesh Mohammed card in Focused View.
 - **+ children** reveals the next generation only; focused-card arrows continue
   one generation at a time inside the selected range.
 - A non-home focused person opens with up to two ancestor levels and three
   descendant levels, never outside the selected range.
+- Range View renders only the chosen range: **123 cards** for Gen 1–5 and
+  **552 cards** for Gen 6–10.
+- Range View wraps each generation into rows, so the complete range fits as a
+  compact overview instead of a single very wide row.
 - Explicit **Fit** can shrink the visible branch to show all currently visible
-  cards.
+  cards; in Range View it fits the whole selected range.
 - The tree re-centers when the toolbar, viewport, or mobile orientation changes.
 - Search and Heritage Inquiries can reach every stored generation.
 
@@ -198,14 +276,41 @@ in both directions are displayed once in the profile drawer.
 
 - Focus tree tests: **20/20 passing**.
 - Tree viewport tests: **11/11 passing**.
+- Tree layout tests: **9/9 passing**.
 - Relationship engine tests: **39/39 passing**.
 - Heritage Inquiries tests: **29/29 passing**.
 - Data mapper tests: **30/30 passing**.
-- Combined suite: **129/129 passing**.
+- Combined suite: **138/138 passing**.
 - `npm run lint`: clean.
 - `npm run build`: passes with the existing bundle-size/dynamic-import warnings.
 
-### Real family browser checks
+### Range View browser checks
+
+Verified at **1366×900** and **390×844**:
+
+- Focused View on open: **1 Darvesh card**, range **1–5**, **FOCUSED VIEW**
+  header, expansion arrows available.
+- Range View Gen 1–5: **123 cards**, generations **1, 2, 3, 4, 5**, fitted at
+  **27%** desktop / **9.2%** mobile, **RANGE VIEW** header, **no** expansion
+  arrows, **5 generation bands**.
+- Range View Gen 6–10: **552 cards**, generations **6, 7, 8, 9, 10**, fitted at
+  **14%** desktop / **4.8%** mobile, loaded in about **1.6s** after warm-up.
+- Each generation wraps into rows; all 552 cards were inside the safe viewport
+  at fit on both desktop and 390px.
+- Range View shows Ataulla Shariff’s Gen 7 children and Gen 8 grandchildren even
+  while Aamera Bi is the selected Gen 6 card.
+- Search from Range View keeps or shifts the range as needed and focuses the
+  chosen person.
+- Home in Range View returns to Darvesh and **1–5** with **123 cards**.
+- Switching back to Focused View restores the focused branch and its expansion
+  arrows.
+- **0** overlapping cards in every state.
+- The safe viewport top stayed exactly **16px** below the measured toolbar;
+  **0 cards** were above it and `overflow-y` stayed hidden.
+- No page overflow and **0 application console errors**.
+- Mobile toolbar measured **168px** in Range View; desktop **44px**.
+
+### Range selector browser checks
 
 Verified at **1920×910**, **1366×768**, and **390×844**:
 
