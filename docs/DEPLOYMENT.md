@@ -1,6 +1,6 @@
 # Deployment Guide
 
-Status: current as of 2026-12-06.
+Status: current as of 2026-12-11.
 
 ## Current production deployment
 
@@ -8,7 +8,7 @@ Status: current as of 2026-12-06.
 |---|---|
 | Public URL | `https://tiesora-alpha.vercel.app` |
 | Vercel scope/project | `ahad-4e44/tiesora` |
-| Production app commit | `e3b3f37` |
+| Production app commit | `5f81bc4` |
 | Deployment protection | Disabled for this project |
 | Supabase Site URL | `https://tiesora-alpha.vercel.app/` |
 
