@@ -32,6 +32,7 @@ Implementation history:
 | `docs/PHASE_8.md` | Docs consolidation, large-tree list default, dependency audit |
 | `docs/PHASE_9.md` | Legacy localStorage decision, RLS audit, production readiness |
 | `docs/DATA_REPAIR_2026-11-13.md` | PDF layout-based generation and parent-link repair |
+| `docs/DATA_REPAIR_2026-12-11.md` | Verified PDF page 10, 19 and 36 parent-link repair |
 | `docs/INTERACTIVE_TREE.md` | Five-generation focus tree, Darvesh default, expansion and tree interactions |
 | `docs/PROFILE_PHOTOS.md` | Upload, compression, storage paths, RLS, cleanup |
 

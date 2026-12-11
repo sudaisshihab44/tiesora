@@ -198,10 +198,10 @@ export function computeFocusCenteredFit(
     usableWidth / (halfWidth * 2),
     usableHeight / (halfHeight * 2),
   );
-  // Keep the two ancestor levels below the toolbar on small screens. If the
-  // branch is still too large, the selected card stays centered and the rest of
-  // the branch can be panned or zoomed.
-  const minZoom = allowSmall ? 0.35 : 0.55;
+  // Large branches may need a wider view to keep immediate children and
+  // siblings visible. The hard safe-area clamp still prevents cards from moving
+  // behind the toolbar.
+  const minZoom = allowSmall ? 0.3 : 0.35;
   const zoom = Math.min(Math.max(fitZoom, minZoom), 1.1);
 
   return {

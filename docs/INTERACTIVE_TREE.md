@@ -105,11 +105,14 @@ space under it.
 - Inside the safe viewport, fit and center use an 8px top/bottom inset.
 - Pan clamping keeps the top edge of the topmost card at least 8px below the
   safe-area top. Downward and sideways movement remain free.
-- Automatic focus keeps the selected card at the exact center of the safe area.
-- At the 55% focus zoom, the two ancestor levels stay below the toolbar on the
-  tested desktop and mobile layouts.
-- If a branch is still too wide, the selected card remains centered and the rest
-  of the branch can be panned or zoomed.
+- Automatic focus first keeps the selected card centered when the branch fits at
+  a readable zoom.
+- If the branch fits as a whole at 50% or more, the whole branch is fitted so
+  siblings and children are not left offscreen.
+- If the branch is still too wide, the selected card remains centered at a wider
+  35% view and the rest of the branch can be panned or zoomed.
+- The two ancestor levels stay below the toolbar on the tested desktop and
+  mobile layouts; the pan clamp is the hard guarantee.
 - Explicit **Fit** fits the whole visible branch, even if that means a smaller
   zoom.
 - `centerOnPerson` uses the same safe-area center for Center, Reset Zoom, and
@@ -236,8 +239,11 @@ Verified at **1920×910**, **1366×768**, and **390×844**:
 - At **390px**, the two range boxes stayed on one row; the toolbar wrapped
   cleanly to **133px** (150px when a repair note was visible).
 - Generation labels stayed in the left margin; **GEN N** remained bold.
-- The selected card remained centered for initial open, Center, Home, range
+- The selected card stayed in frame for initial open, Center, Home, range
   changes, selection, expansion, and zoom states.
+- After the wider automatic-view fix, the range **6–10** sibling row showed all
+  five cards at **52%**, and the Darvesh root view showed both sons at 35%
+  instead of leaving both children offscreen.
 
 ### Scale check
 

@@ -686,7 +686,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     }
     const width = containerRef.current.clientWidth;
     const height = containerRef.current.clientHeight;
-    const fit = computeFocusCenteredFit({
+    const focusFit = computeFocusCenteredFit({
       width,
       height,
       toolbarBottom: 0,
@@ -696,6 +696,26 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       focusNode,
       nodeCount: layout.nodes.length,
     });
+    const branchFit = computeTreeViewportFit({
+      width,
+      height,
+      toolbarBottom: 0,
+      topGap: TREE_SAFE_AREA_TOP_MARGIN,
+      bottomGap: TREE_SAFE_AREA_TOP_MARGIN,
+      bounds: layout.bounds,
+      focusNode,
+      nodeCount: layout.nodes.length,
+      allowSmall: true,
+    });
+    // Prefer a readable whole-branch fit when it is available. Otherwise keep
+    // the selected card centered at a wider view so immediate family stays in
+    // frame. Both paths are clamped by the safe-area pan guard.
+    const fit =
+      branchFit.mode === 'fit' &&
+      branchFit.zoom >= 0.5 &&
+      focusFit.zoom < 0.75
+        ? branchFit
+        : focusFit;
     updateView({ x: fit.panX, y: fit.panY }, fit.zoom);
   }, [layout.bounds, layout.nodes, focusPerson?.id, fitToScreen, updateView]);
 
