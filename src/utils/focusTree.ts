@@ -11,6 +11,18 @@ export interface FocusTreeResult {
   childCount: number;
   spouseCount: number;
   siblingCount: number;
+  /**
+   * Ancestor / descendant hop depths (1 = parents / children) that contain at
+   * least one person inside the generation window. A hop can be empty when
+   * generations skip (a child recorded two levels below one parent) or when
+   * the window cuts it off, so +/− controls step through these lists instead
+   * of plain +1 / −1.
+   */
+  ancestorDepthsInWindow: number[];
+  descendantDepthsInWindow: number[];
+  /** In-window people per hop depth, for the "Show …" button counts. */
+  ancestorCountByDepthInWindow: Map<number, number>;
+  descendantCountByDepthInWindow: Map<number, number>;
 }
 
 export const MAX_GENERATION_RANGE_SPAN = 5;
@@ -328,6 +340,8 @@ export function computeFocusTree(
   ancestorDepth: number,
   descendantDepth: number,
   includeImmediateFamily = true,
+  /** Whether a person lies inside the selected generation window. */
+  inWindow: (personId: string) => boolean = () => true,
 ): FocusTreeResult {
   const index = buildFocusIndex(people, relationships);
   const focusPerson = index.byId.get(focusPersonId);
@@ -343,6 +357,10 @@ export function computeFocusTree(
       childCount: 0,
       spouseCount: 0,
       siblingCount: 0,
+      ancestorDepthsInWindow: [],
+      descendantDepthsInWindow: [],
+      ancestorCountByDepthInWindow: new Map(),
+      descendantCountByDepthInWindow: new Map(),
     };
   }
 
@@ -391,6 +409,9 @@ export function computeFocusTree(
     (depth) => depth === nextDescendantDepth,
   ).length;
 
+  const ancestorCounts = countByDepthInWindow(ancestorDepths, inWindow);
+  const descendantCounts = countByDepthInWindow(descendantDepths, inWindow);
+
   return {
     people: people.filter((person) => visibleIds.has(person.id)),
     focusPerson,
@@ -402,5 +423,34 @@ export function computeFocusTree(
     childCount: (index.childMap.get(focusPersonId) ?? []).length,
     spouseCount: spouseIds.length,
     siblingCount: siblingIds.size,
+    ancestorDepthsInWindow: [...ancestorCounts.keys()].sort((a, b) => a - b),
+    descendantDepthsInWindow: [...descendantCounts.keys()].sort((a, b) => a - b),
+    ancestorCountByDepthInWindow: ancestorCounts,
+    descendantCountByDepthInWindow: descendantCounts,
   };
+}
+
+function countByDepthInWindow(
+  depths: Map<string, number>,
+  inWindow: (personId: string) => boolean,
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const [id, depth] of depths) {
+    if (depth > 0 && inWindow(id)) counts.set(depth, (counts.get(depth) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Smallest listed depth greater than `current`, if any. */
+export function nextDepthAfter(depths: number[], current: number): number | undefined {
+  return depths.find((depth) => depth > current);
+}
+
+/** Largest listed depth smaller than `current`, or 0. */
+export function previousDepthBefore(depths: number[], current: number): number {
+  let previous = 0;
+  for (const depth of depths) {
+    if (depth < current) previous = depth;
+  }
+  return previous;
 }

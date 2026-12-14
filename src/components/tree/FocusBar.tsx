@@ -26,6 +26,9 @@ interface FocusBarProps {
   windowEnd: number;
   nextAncestorCount: number;
   nextDescendantCount: number;
+  /** Hop depth the next "Show …" click reveals; undefined when nothing more. */
+  nextAncestorDepth?: number;
+  nextDescendantDepth?: number;
   parentCount: number;
   childCount: number;
   spouseCount: number;
@@ -42,8 +45,6 @@ interface FocusBarProps {
   onGoHome: () => void;
   homeOnly?: boolean;
   onShowChildren?: () => void;
-  viewMode?: 'focus' | 'range';
-  allowExpansion?: boolean;
 }
 
 function ancestorGenerationLabel(depth: number): string {
@@ -74,6 +75,8 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   windowEnd,
   nextAncestorCount,
   nextDescendantCount,
+  nextAncestorDepth,
+  nextDescendantDepth,
   parentCount,
   childCount,
   spouseCount,
@@ -90,15 +93,17 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   onGoHome,
   homeOnly = false,
   onShowChildren,
-  viewMode = 'focus',
-  allowExpansion = true,
 }) => {
-  const canExpandAncestors = maxAncestorDepth > ancestorDepth;
+  const canExpandAncestors = nextAncestorDepth !== undefined;
   const canCollapseAncestors = ancestorDepth > minAncestorDepth;
-  const canExpandDescendants = maxDescendantDepth > descendantDepth;
+  const canExpandDescendants = nextDescendantDepth !== undefined;
   const canCollapseDescendants = descendantDepth > minDescendantDepth;
-  const nextAncestorLabel = ancestorGenerationLabel(ancestorDepth + 1);
-  const nextDescendantLabel = descendantGenerationLabel(descendantDepth + 1);
+  const nextAncestorLabel = ancestorGenerationLabel(
+    nextAncestorDepth ?? ancestorDepth + 1,
+  );
+  const nextDescendantLabel = descendantGenerationLabel(
+    nextDescendantDepth ?? descendantDepth + 1,
+  );
 
   return (
     <div className="border-b border-stone-200 bg-[#FAF9F6]/95 backdrop-blur-sm px-3 sm:px-4 py-2.5">
@@ -109,7 +114,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
                 <Crosshair className="w-3 h-3" />
-                {viewMode === 'range' ? 'Range view' : 'Focused view'}
+                Focused view
               </span>
               <span className="text-stone-300">·</span>
               <span className="text-[10px] font-medium text-stone-400 flex items-center gap-1">
@@ -177,7 +182,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
                 No recorded children
               </span>
             )
-          ) : allowExpansion ? (
+          ) : (
             <>
           {canExpandAncestors ? (
             <button
@@ -259,7 +264,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             </button>
           )}
             </>
-          ) : null}
+          )}
 
           <button
             type="button"

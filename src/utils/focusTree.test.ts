@@ -3,7 +3,9 @@ import {
   findConfiguredHomePerson,
   findNearestPersonInRange,
   isHomeOnlyTreeView,
+  nextDepthAfter,
   normalizeGenerationRange,
+  previousDepthBefore,
   rangeForGeneration,
   rangeForGenerations,
 } from './focusTree';
@@ -382,6 +384,60 @@ export function runFocusTreeTestSuite(): {
       expected: 'true / false / false',
       actual: `${homeOnly} / ${withPath} / ${otherFocus}`,
       passed: homeOnly && !withPath && !otherFocus,
+    });
+  }
+
+  {
+    // Skipped generation: the child sits two levels below the focus because
+    // its other parent is deeper. The grandchild is outside the window.
+    const people = [
+      person('g1', 'Grandparent', 'male', 1),
+      person('a1', 'Focus', 'male', 2),
+      person('a2', 'Spouse', 'female', 3),
+      person('k1', 'Child', 'female', 4),
+      person('k2', 'Grandchild', 'male', 6),
+    ];
+    const rels = [
+      relationship('r1', 'g1', 'a1'),
+      relationship('r2', 'a1', 'k1'),
+      relationship('r3', 'a2', 'k1'),
+      relationship('r4', 'k1', 'k2'),
+      relationship('r5', 'a1', 'a2', 'spouse'),
+    ];
+    const levels = new Map(people.map((p) => [p.id, p.generation_level ?? 1]));
+    const inWindow = (id: string) => {
+      const level = levels.get(id) ?? 1;
+      return level >= 1 && level <= 5;
+    };
+    const tree = computeFocusTree(people, rels, 'a1', 2, 3, true, inWindow);
+    const actual = `${tree.ancestorDepthsInWindow.join(',')} / ${tree.descendantDepthsInWindow.join(',')} / ${tree.descendantCountByDepthInWindow.get(1)}`;
+    results.push({
+      title: 'In-window depths skip relatives outside the generation range',
+      expected: '1 / 1 / 1',
+      actual,
+      passed: actual === '1 / 1 / 1',
+      notes: 'Grandchild at Gen 6 is outside 1–5, so no descendant step 2 is offered.',
+    });
+  }
+
+  {
+    const steps = [1, 3];
+    const actual = `${nextDepthAfter(steps, 0)} ${nextDepthAfter(steps, 1)} ${nextDepthAfter(steps, 3)} | ${previousDepthBefore(steps, 3)} ${previousDepthBefore(steps, 1)} ${previousDepthBefore(steps, 4)}`;
+    results.push({
+      title: 'Expand/collapse step over empty hop depths',
+      expected: '1 3 undefined | 1 0 3',
+      actual,
+      passed: actual === '1 3 undefined | 1 0 3',
+    });
+  }
+
+  {
+    const tree = computeFocusTree(PEOPLE, RELATIONSHIPS, 'f', 1, 1);
+    results.push({
+      title: 'Default window keeps every recorded hop depth',
+      expected: 'ancestor steps start at 1',
+      actual: `ancestor steps ${tree.ancestorDepthsInWindow.join(',') || 'none'}`,
+      passed: tree.ancestorDepthsInWindow[0] === 1,
     });
   }
 

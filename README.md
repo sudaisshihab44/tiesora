@@ -8,7 +8,7 @@ Tiesora is a modern, beautifully designed family tree application that helps you
 
 ## ✨ Features
 
-- **Interactive Family Tree** - Darvesh-only entry with interchangeable **Focused View** (person branch) and **Range View** (every relation inside Gen 1–5/3–7/6–10), five-generation range selector, single-click focus, double-click profile, toolbar-safe clipped canvas, generation labels in the left margin, and generation-by-generation branch controls
+- **Interactive Family Tree** - Darvesh-only entry with a person-centred **Focused View** whose five-generation window follows the focused person, five-generation range selector, single-click focus, double-click profile, toolbar-safe clipped canvas, generation labels in the left margin, and generation-by-generation branch controls
 - **Relationship Explorer** - Discover complex relationships between any two family members
 - **Heritage Inquiries** - Grounded AI family historian for relationships, relatives,
   common ancestors, profiles, generations, memories, and follow-ups

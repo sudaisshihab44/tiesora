@@ -1,42 +1,51 @@
-# Interactive Family Tree — Focused View and Range View
+# Interactive Family Tree — Focused View
 
-Status: updated 2026-12-11.
+Status: updated 2026-12-14. **Range View was removed** (the Focus / Range switch
+is gone); the tree has a single person-centred view. Sections further down that
+describe Range View are kept only as history.
 
-## Two interchangeable views
+## How Focused View works
 
-The Interactive Tree has two views that share the same data, generation range,
-canvas, and profile actions:
+1. **Generation numbers.** `computeEffectiveGenerations` (`src/utils/generations.ts`)
+   starts from each person's stored `generation_level` and pushes every child to
+   at least one level below each recorded parent. A person with no recorded
+   parents keeps their stored level (default 1).
+2. **Who is shown.** `computeFocusTree` (`src/utils/focusTree.ts`) walks parent
+   links up and child links down from the focused person, by *hop depth*
+   (1 = parents/children). It adds spouses and siblings, then the canvas keeps
+   only people whose generation is inside the **Gen From–To** window.
+3. **Window follows the focus.** When the focus changes (search, card click,
+   profile drawer, dashboard), the five-generation window moves to cover as
+   much as possible of the person's spouses, two ancestor and three descendant
+   generations (`rangeForGenerations`). A window you pick yourself is kept: the
+   nearest person inside it becomes the focus.
+4. **+/− controls.** They step through hop depths that actually contain someone
+   inside the window (`ancestorDepthsInWindow`, `descendantDepthsInWindow`).
+   Empty steps — a child recorded two generations down, or relatives cut off by
+   the window — are skipped, so every click changes the tree.
+5. **Layout.** `computeTreeLayout` (`src/utils/treeLayout.ts`) builds couple
+   units (a person plus a same-generation spouse), hangs each unit under a parent
+   unit, and places one row per generation. Spouses recorded in different
+   generations stay on their own rows, joined by a dashed spouse line.
+6. **Camera.** Focus, depth, range, toolbar and canvas-size changes re-frame the
+   branch (`centerFocusInViewport`); a Relationship Explorer path is always
+   fitted whole.
 
-- **Focused View** (default) — the selected person’s branch, with up to two
-  ancestor and three descendant generations inside the chosen range.
-- **Range View** — every person and every relationship edge inside the chosen
-  generation range, including disconnected branches and people with no recorded
-  children.
-
-The **Focus / Range** switch in the toolbar changes views without losing the
-selected person. The FocusBar header reads **FOCUSED VIEW** or **RANGE VIEW**.
-Range View hides the focused-card expansion arrows because the generation range
-selector already controls what is visible.
-
-Removed from the UI:
-
-- The separate **Focus / Tree / List** mode tabs.
-- The generation selector and `GenerationBar`.
-- The full-tree generation overview.
-
-The remaining controls are:
+The controls are:
 
 - Search any recorded member across every generation.
-- **Focus / Range** view switch.
-- **Gen [From] – [To]** range selector with presets **1–5**, **3–7**, **6–10**.
-- Zoom in / out.
-- Fit view.
-- Center the focused person.
-- Home person.
-- **+ children** on the initial Darvesh-only Focused View.
-- Focused-card `↑ +/−` and `↓ +/−` controls to expand or collapse one
-  ancestor or descendant generation inside the selected range (Focused View
-  only).
+- **Gen [From] – [To]** range selector with presets **1–5**, **3–7**, **6–10**
+  (presets past the deepest generation are hidden).
+- Zoom in / out, Fit view, Center the focused person, Home person.
+- **+ children** on the initial Darvesh-only view.
+- FocusBar and focused-card `↑ +/−` and `↓ +/−` controls.
+
+### Known data gaps (not layout bugs)
+
+- 42 people have no relationships at all and stored generation 1; they appear in
+  Generation 1 when searched. They need linking to their families.
+- 23 of 220 couples are recorded in different generations (e.g. Abdul Hameed G2 ⇄
+  Noorunnisa G5); they are drawn on their own rows with a dashed line.
 
 ## Darvesh-only entry and reset
 
@@ -52,8 +61,6 @@ The tree always opens in Focused View in a deliberate Darvesh-only state.
   up to three descendant generations.
 - Further `↓ +` arrows add one descendant generation at a time, up to the range.
 - The **Home** button returns to Darvesh and resets the range to Gen 1–5.
-- In Range View, **Home** returns to Darvesh and shows every Gen 1–5 record
-  instead of the single card.
 
 Clicking **Interactive Tree** always starts a fresh tree session:
 
@@ -102,9 +109,9 @@ The tree has an explicit **Gen From–To** display range.
   generations**, but never outside the selected range.
 - The range is a **display rule only**. No member or relationship is deleted.
 
-## Range View
+## Range View (removed 2026-12-14, history only)
 
-Range View is the all-relations mode for the chosen generations.
+Range View was the all-relations mode for the chosen generations.
 
 - It renders every recorded person whose calculated generation is inside the
   selected **From–To** range.
