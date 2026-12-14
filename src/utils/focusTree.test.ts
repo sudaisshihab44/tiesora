@@ -1,13 +1,11 @@
 import {
+  MAX_FOCUS_DEPTH_SPAN,
+  computeFocusDepthControls,
   computeFocusTree,
   findConfiguredHomePerson,
-  findNearestPersonInRange,
   isHomeOnlyTreeView,
   nextDepthAfter,
-  normalizeGenerationRange,
   previousDepthBefore,
-  rangeForGeneration,
-  rangeForGenerations,
 } from './focusTree';
 import type { FamilyPerson, Relationship } from '../types';
 
@@ -223,106 +221,6 @@ export function runFocusTreeTestSuite(): {
   }
 
   {
-    const homeRange = rangeForGeneration(1, 10);
-    const middleRange = rangeForGeneration(3, 10);
-    const lateRange = rangeForGeneration(7, 10);
-    const bottomRange = rangeForGeneration(10, 10);
-    results.push({
-      title: 'Generation range defaults to a centered five-level window',
-      expected: '1-5 / 1-5 / 5-9 / 6-10',
-      actual: `${homeRange.from}-${homeRange.to} / ${middleRange.from}-${middleRange.to} / ${lateRange.from}-${lateRange.to} / ${bottomRange.from}-${bottomRange.to}`,
-      passed:
-        homeRange.from === 1 &&
-        homeRange.to === 5 &&
-        middleRange.from === 1 &&
-        middleRange.to === 5 &&
-        lateRange.from === 5 &&
-        lateRange.to === 9 &&
-        bottomRange.from === 6 &&
-        bottomRange.to === 10,
-    });
-  }
-
-  {
-    const tooWideFrom = normalizeGenerationRange(1, 8, 10, 'from');
-    const tooWideTo = normalizeGenerationRange(3, 10, 10, 'to');
-    const invertedFrom = normalizeGenerationRange(6, 4, 10, 'from');
-    const invertedTo = normalizeGenerationRange(6, 4, 10, 'to');
-    results.push({
-      title: 'Range selector caps spans at five generations',
-      expected: '1-5 capped / 6-10 capped',
-      actual: `${tooWideFrom.from}-${tooWideFrom.to} ${tooWideFrom.note} / ${tooWideTo.from}-${tooWideTo.to} ${tooWideTo.note}`,
-      passed:
-        tooWideFrom.from === 1 &&
-        tooWideFrom.to === 5 &&
-        Boolean(tooWideFrom.note) &&
-        tooWideTo.from === 6 &&
-        tooWideTo.to === 10 &&
-        Boolean(tooWideTo.note),
-    });
-    results.push({
-      title: 'Range selector prevents From being greater than To',
-      expected: '6-6 / 4-4',
-      actual: `${invertedFrom.from}-${invertedFrom.to} / ${invertedTo.from}-${invertedTo.to}`,
-      passed:
-        invertedFrom.from === 6 &&
-        invertedFrom.to === 6 &&
-        invertedTo.from === 4 &&
-        invertedTo.to === 4,
-    });
-  }
-
-  {
-    const small = rangeForGeneration(2, 3);
-    results.push({
-      title: 'Small families use their available generation range',
-      expected: '1-3',
-      actual: `${small.from}-${small.to}`,
-      passed: small.from === 1 && small.to === 3,
-    });
-  }
-
-  {
-    const pathRange = rangeForGenerations([1, 2, 3, 4, 5, 8], 10, 1);
-    const shortPath = rangeForGenerations([4, 5, 6], 10, 4);
-    results.push({
-      title: 'Path ranges cover the path when it fits in five levels',
-      expected: '1-5 best-effort / 4-6 exact',
-      actual: `${pathRange.from}-${pathRange.to} / ${shortPath.from}-${shortPath.to}`,
-      passed:
-        pathRange.from === 1 &&
-        pathRange.to === 5 &&
-        shortPath.from === 4 &&
-        shortPath.to === 6,
-    });
-  }
-
-  {
-    const rangePeople = [
-      person('p1', 'Person One', 'male', 1),
-      person('p3a', 'Person Three A', 'female', 3),
-      person('p3b', 'Person Three B', 'male', 3),
-      person('p5', 'Person Five', 'female', 5),
-    ];
-    const rangeLevels = new Map(
-      rangePeople.map((item) => [item.id, item.generation_level]),
-    );
-    const focus = person('p8', 'Person Eight', 'male', 8);
-    const nearest = findNearestPersonInRange(
-      rangePeople,
-      rangeLevels,
-      focus,
-      { from: 1, to: 5 },
-    );
-    results.push({
-      title: 'Range change chooses the nearest person, never a random one',
-      expected: 'p5',
-      actual: nearest?.id ?? 'missing',
-      passed: nearest?.id === 'p5',
-    });
-  }
-
-  {
     const darvesh = person('darvesh', 'Darvesh Mohammed', 'male', 1);
     const other = person('other', 'Someone Else', 'female', 1);
     const found = findConfiguredHomePerson([other, darvesh]);
@@ -388,39 +286,6 @@ export function runFocusTreeTestSuite(): {
   }
 
   {
-    // Skipped generation: the child sits two levels below the focus because
-    // its other parent is deeper. The grandchild is outside the window.
-    const people = [
-      person('g1', 'Grandparent', 'male', 1),
-      person('a1', 'Focus', 'male', 2),
-      person('a2', 'Spouse', 'female', 3),
-      person('k1', 'Child', 'female', 4),
-      person('k2', 'Grandchild', 'male', 6),
-    ];
-    const rels = [
-      relationship('r1', 'g1', 'a1'),
-      relationship('r2', 'a1', 'k1'),
-      relationship('r3', 'a2', 'k1'),
-      relationship('r4', 'k1', 'k2'),
-      relationship('r5', 'a1', 'a2', 'spouse'),
-    ];
-    const levels = new Map(people.map((p) => [p.id, p.generation_level ?? 1]));
-    const inWindow = (id: string) => {
-      const level = levels.get(id) ?? 1;
-      return level >= 1 && level <= 5;
-    };
-    const tree = computeFocusTree(people, rels, 'a1', 2, 3, true, inWindow);
-    const actual = `${tree.ancestorDepthsInWindow.join(',')} / ${tree.descendantDepthsInWindow.join(',')} / ${tree.descendantCountByDepthInWindow.get(1)}`;
-    results.push({
-      title: 'In-window depths skip relatives outside the generation range',
-      expected: '1 / 1 / 1',
-      actual,
-      passed: actual === '1 / 1 / 1',
-      notes: 'Grandchild at Gen 6 is outside 1–5, so no descendant step 2 is offered.',
-    });
-  }
-
-  {
     const steps = [1, 3];
     const actual = `${nextDepthAfter(steps, 0)} ${nextDepthAfter(steps, 1)} ${nextDepthAfter(steps, 3)} | ${previousDepthBefore(steps, 3)} ${previousDepthBefore(steps, 1)} ${previousDepthBefore(steps, 4)}`;
     results.push({
@@ -434,10 +299,47 @@ export function runFocusTreeTestSuite(): {
   {
     const tree = computeFocusTree(PEOPLE, RELATIONSHIPS, 'f', 1, 1);
     results.push({
-      title: 'Default window keeps every recorded hop depth',
+      title: 'Focused tree records every recorded hop depth',
       expected: 'ancestor steps start at 1',
-      actual: `ancestor steps ${tree.ancestorDepthsInWindow.join(',') || 'none'}`,
-      passed: tree.ancestorDepthsInWindow[0] === 1,
+      actual: `ancestor steps ${tree.ancestorDepths.join(',') || 'none'}`,
+      passed: tree.ancestorDepths[0] === 1,
+    });
+  }
+
+  {
+    const controls = computeFocusDepthControls([1, 3, 5], [2, 4], 2, 3);
+    const actual = `depth ${controls.ancestorDepth}/${controls.descendantDepth} next ${controls.nextAncestorDepth}/${controls.nextDescendantDepth} collapse ${controls.canCollapseAncestors}/${controls.canCollapseDescendants}`;
+    results.push({
+      title: 'Depth controls step over hop depths with nobody',
+      expected: 'depth 1/2 next 3/4 collapse false/false',
+      actual,
+      passed: actual === 'depth 1/2 next 3/4 collapse false/false',
+      notes: 'Hops 2 and 4 are recorded nowhere, so requests snap to the nearest listed depth.',
+    });
+  }
+
+  {
+    const controls = computeFocusDepthControls([1, 2, 4, 6], [1, 2], 4, 1);
+    const actual = `next ${controls.nextAncestorDepth ?? 'none'}/${controls.nextDescendantDepth ?? 'none'} limited ${controls.ancestorLimited}/${controls.descendantLimited}`;
+    results.push({
+      title: 'Depth controls stop at the readability limit',
+      expected: 'next none/2 limited true/false',
+      actual,
+      passed: actual === 'next none/2 limited true/false',
+      notes: `${MAX_FOCUS_DEPTH_SPAN} + 1 ancestor steps would exceed the ${MAX_FOCUS_DEPTH_SPAN}-step span, so only ancestors are flagged limited.`,
+    });
+  }
+
+  {
+    const atFloor = computeFocusDepthControls([1, 3], [1, 2], 2, 1);
+    const raised = computeFocusDepthControls([1, 3], [1, 2], 3, 1);
+    const actual = `floor ${atFloor.ancestorDepth}/${atFloor.canCollapseAncestors} raised ${raised.ancestorDepth}/${raised.canCollapseAncestors}`;
+    results.push({
+      title: 'Depth controls keep the first recorded step as the collapse floor',
+      expected: 'floor 1/false raised 3/true',
+      actual,
+      passed: actual === 'floor 1/false raised 3/true',
+      notes: 'A request below the first recorded ancestor step snaps back to it instead of hiding parents.',
     });
   }
 

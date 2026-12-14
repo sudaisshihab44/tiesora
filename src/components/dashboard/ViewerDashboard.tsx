@@ -9,7 +9,6 @@
 import React from 'react';
 import { FamilyImage } from '../common/FamilyImage';
 import { MemberAvatar } from '../common/MemberAvatar';
-import { TREE_GENERATION_END } from '../../utils/focusTree';
 import { toRoman } from '../../utils/roman';
 import {
   Family,
@@ -56,7 +55,8 @@ export const ViewerDashboard: React.FC<ViewerDashboardProps> = ({
   onSelectPerson,
 }) => {
   const maxGen  = people.reduce((m, p) => Math.max(m, p.generation_level || 1), 1);
-  const treeMaxGen = Math.min(TREE_GENERATION_END, maxGen);
+  // The tree has no generation window any more, so report every generation.
+  const treeMaxGen = maxGen;
   const marriages = relationships.filter(r =>
     r.relationship_type === 'spouse' || r.relationship_type === 'partner'
   );

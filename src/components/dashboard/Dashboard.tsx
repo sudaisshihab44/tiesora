@@ -2,7 +2,6 @@ import React from 'react';
 import { FamilyImage } from '../common/FamilyImage';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { calculateRelationship } from '../../utils/relationshipEngine';
-import { TREE_GENERATION_END } from '../../utils/focusTree';
 import { toRoman } from '../../utils/roman';
 import {
   Family,
@@ -58,7 +57,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onInviteRelative,
 }) => {
   const maxGen = people.reduce((max, p) => Math.max(max, p.generation_level || 1), 1);
-  const treeMaxGen = Math.min(TREE_GENERATION_END, maxGen);
+  // The tree has no generation window any more, so report every generation.
+  const treeMaxGen = maxGen;
   const pendingRequests = changeRequests.filter(cr => cr.status === 'pending');
   const livingPeopleWithBirthdays = people
     .filter(p => p.living_status === 'living' && p.birth_date)

@@ -1,12 +1,17 @@
 /**
- * Generation sweep harness.
+ * Focused-view depth sweep harness.
  *
  * Builds a synthetic 10-generation family that includes the awkward data the
  * importer can produce (multiple spouses, half-siblings, adoptive/step parents,
  * a disconnected branch, a null generation level, levels that disagree with
  * parent links, a cousin marriage and duplicate display names) and then runs
- * the same pipeline FamilyTreeCanvas uses for every generation range and every
- * focus person, checking layout invariants and printing every violation.
+ * the same depth pipeline FamilyTreeCanvas uses for every focus person.
+ *
+ * There is no generation window any more. A focus shows its recorded
+ * ancestors/descendants hop by hop (1 = parents / children), bounded by
+ * MAX_FOCUS_DEPTH_SPAN. The sweep starts at the default depths, clicks expand
+ * to the stop point, clicks collapse back, and checks the layout invariants of
+ * every visible set it reaches.
  *
  * Run with: npx tsx src/utils/treeGenerationSweep.ts
  */
@@ -14,21 +19,17 @@ import type { FamilyPerson, Relationship } from '../types';
 import {
   FOCUS_ANCESTOR_GENERATIONS,
   FOCUS_DESCENDANT_GENERATIONS,
-  MAX_GENERATION_RANGE_SPAN,
+  MAX_FOCUS_DEPTH_SPAN,
+  computeFocusDepthControls,
   computeFocusTree,
-  findNearestPersonInRange,
-  isGenerationInRange,
-  normalizeGenerationRange,
-  rangeForGeneration,
+  previousDepthBefore,
 } from './focusTree';
-import type { GenerationRange } from './focusTree';
+import type { FocusDepthControls, FocusTreeResult } from './focusTree';
 import { computeTreeLayout } from './treeLayout';
 import type { TreeLayoutResult } from './treeLayout';
 import { buildGenerationOptions, computeEffectiveGenerations } from './generations';
 
 export interface TreeGenerationSweepViolation {
-  range: string;
-  view: 'focus' | 'range';
   focusId?: string;
   rule: string;
   detail: string;
@@ -61,27 +62,8 @@ const FIXED_DATE = '2026-01-01T00:00:00.000Z';
 const PARENT_TYPES = new Set(['parent', 'adoptive_parent', 'step_parent']);
 const SPOUSE_TYPES = new Set(['spouse', 'partner']);
 
-const SWEEP_RANGES: GenerationRange[] = [
-  { from: 1, to: 5 },
-  { from: 2, to: 6 },
-  { from: 3, to: 7 },
-  { from: 4, to: 8 },
-  { from: 5, to: 9 },
-  { from: 6, to: 10 },
-  { from: 1, to: 1 },
-  { from: 2, to: 2 },
-  { from: 3, to: 3 },
-  { from: 4, to: 4 },
-  { from: 5, to: 5 },
-  { from: 6, to: 6 },
-  { from: 7, to: 7 },
-  { from: 8, to: 8 },
-  { from: 9, to: 9 },
-  { from: 10, to: 10 },
-  { from: 0, to: 4 },
-  { from: 8, to: 12 },
-  { from: 7, to: 3 },
-];
+/** Explorer path nodes from the disconnected branch, unioned into the view. */
+const PATH_NODE_IDS = ['x2', 'x3'];
 
 function makePerson(
   id: string,
@@ -299,8 +281,8 @@ function collectDepths(
 
 /**
  * Independent statement of what the focus view is allowed to show: the focus
- * person, ancestors/descendants within the depth limits, spouses of the focus
- * person and siblings sharing a recorded parent.
+ * person, ancestors/descendants within the drawn depths, spouses of the focus
+ * person and siblings sharing a recorded parent. No generation window.
  */
 function computeFocusScopeIds(
   focusId: string,
@@ -328,6 +310,13 @@ function round(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+function sortedIds(people: FamilyPerson[]): string {
+  return people
+    .map((person) => person.id)
+    .sort()
+    .join(',');
+}
+
 function layoutSignature(layout: TreeLayoutResult): string {
   return JSON.stringify({
     nodes: layout.nodes.map((node) => [node.person.id, node.x, node.y]),
@@ -353,11 +342,10 @@ function layoutSignature(layout: TreeLayoutResult): string {
 }
 
 interface LayoutContext {
-  view: 'focus' | 'range';
-  rangeLabel: string;
-  range: GenerationRange;
-  focusId?: string;
-  focusScope?: Set<string>;
+  focusId: string;
+  stateLabel: string;
+  expectedIds: Set<string>;
+  spouseIds: string[];
   relById: Map<string, Relationship>;
 }
 
@@ -370,21 +358,22 @@ function inspectLayout(
   report: Reporter,
 ): void {
   const base: Omit<TreeGenerationSweepViolation, 'rule' | 'detail'> = {
-    range: context.rangeLabel,
-    view: context.view,
+    focusId: context.focusId,
   };
-  if (context.focusId) base.focusId = context.focusId;
-  const fail = (rule: string, detail: string) => report(false, { ...base, rule, detail });
   const check = (ok: boolean, rule: string, detail: string) => {
-    if (!ok) fail(rule, detail);
-    else report(true, { ...base, rule, detail });
+    report(ok, { ...base, rule, detail });
   };
 
   const nodes = layout.nodes;
   const nodeIds = new Set(nodes.map((node) => node.person.id));
 
-  // ── Non-empty ───────────────────────────────────────────────────────────
-  check(nodes.length > 0, 'layout-nonempty', `layout has 0 cards for ${context.rangeLabel}`);
+  // ── Non-empty and complete ──────────────────────────────────────────────
+  check(nodes.length > 0, 'layout-nonempty', `layout has 0 cards at ${context.stateLabel}`);
+  check(
+    nodes.length === context.expectedIds.size,
+    'layout-card-count',
+    `${context.stateLabel}: ${nodes.length} cards for ${context.expectedIds.size} visible people`,
+  );
 
   // ── Card overlap ────────────────────────────────────────────────────────
   for (let i = 0; i < nodes.length; i += 1) {
@@ -399,7 +388,7 @@ function inspectLayout(
       check(
         !overlaps,
         'card-overlap',
-        `${a.person.id} overlaps ${b.person.id} by ${round(overlapX)}x${round(overlapY)}px`,
+        `${a.person.id} overlaps ${b.person.id} by ${round(overlapX)}x${round(overlapY)}px at ${context.stateLabel}`,
       );
     }
   }
@@ -429,28 +418,25 @@ function inspectLayout(
     'layout bounds contain a non-finite value',
   );
 
-  // ── Visibility scope ────────────────────────────────────────────────────
+  // ── Visibility scope (no generation filtering) ──────────────────────────
   for (const node of nodes) {
     const level = node.person.generation_level || 1;
-    if (context.view === 'range') {
-      check(
-        isGenerationInRange(level, context.range),
-        'visible-in-range',
-        `card ${node.person.id} (gen ${level}) is visible outside range ${context.rangeLabel}`,
-      );
-    } else if (context.focusScope) {
-      check(
-        context.focusScope.has(node.person.id),
-        'visible-in-focus-scope',
-        `card ${node.person.id} (gen ${level}) is outside the focus scope of ${context.focusId}`,
-      );
-    }
-  }
-  if (context.view === 'focus' && context.focusId) {
     check(
-      nodeIds.has(context.focusId),
-      'focus-visible',
-      `focus person ${context.focusId} has no card`,
+      context.expectedIds.has(node.person.id),
+      'visible-in-focus-view',
+      `card ${node.person.id} (gen ${level}) is outside the visible set of ${context.focusId} at ${context.stateLabel}`,
+    );
+  }
+  check(
+    nodeIds.has(context.focusId),
+    'focus-visible',
+    `focus person ${context.focusId} has no card at ${context.stateLabel}`,
+  );
+  for (const spouseId of context.spouseIds) {
+    check(
+      nodeIds.has(spouseId),
+      'spouse-visible',
+      `spouse ${spouseId} of ${context.focusId} has no card at ${context.stateLabel}`,
     );
   }
 
@@ -486,7 +472,7 @@ function inspectLayout(
     check(
       uniqueRows.length <= 1,
       'generation-single-row',
-      `generation ${level} renders on ${uniqueRows.length} rows: y=${uniqueRows.join(', ')}`,
+      `generation ${level} renders on ${uniqueRows.length} rows: y=${uniqueRows.join(', ')} at ${context.stateLabel}`,
     );
   }
   for (let index = 1; index < orderedLevels.length; index += 1) {
@@ -497,7 +483,7 @@ function inspectLayout(
     check(
       previousMax < currentMin,
       'generation-row-order',
-      `generation ${previousLevel} reaches y=${round(previousMax)} but generation ${level} starts at y=${round(currentMin)}`,
+      `generation ${previousLevel} reaches y=${round(previousMax)} but generation ${level} starts at y=${round(currentMin)} at ${context.stateLabel}`,
     );
   }
 
@@ -505,7 +491,7 @@ function inspectLayout(
   check(
     layoutSignature(layout) === layoutSignature(rerun),
     'deterministic-layout',
-    `a second run produced a different layout for ${context.rangeLabel} (${context.view})`,
+    `a second run produced a different layout at ${context.stateLabel}`,
   );
 }
 
@@ -550,9 +536,10 @@ function runOverlapSelfTest(): { checks: number; ok: boolean; detail: string } {
     layout,
     layout,
     {
-      view: 'range',
-      rangeLabel: 'self-test',
-      range: { from: 1, to: 5 },
+      focusId: 'self-a',
+      stateLabel: 'self-test',
+      expectedIds: new Set(people.map((person) => person.id)),
+      spouseIds: [],
       relById: new Map(),
     },
     report,
@@ -567,16 +554,13 @@ function runOverlapSelfTest(): { checks: number; ok: boolean; detail: string } {
   };
 }
 
-function focusLabelsFor(
-  layoutPeople: FamilyPerson[],
-  generationLevels: Map<string, number>,
-  focusLevel: number,
-): Record<number, string> {
-  const labels: Record<number, string> = {};
-  for (const option of buildGenerationOptions(layoutPeople, generationLevels, focusLevel)) {
-    labels[option.level] = `Generation ${option.level} · ${option.relativeLabel}`;
-  }
-  return labels;
+interface DepthState {
+  requestedAncestor: number;
+  requestedDescendant: number;
+  probe: FocusTreeResult;
+  controls: FocusDepthControls;
+  visiblePeople: FamilyPerson[];
+  key: string;
 }
 
 export function runTreeGenerationSweep(): TreeGenerationSweepResult {
@@ -595,8 +579,6 @@ export function runTreeGenerationSweep(): TreeGenerationSweepResult {
   checks += selfTest.checks;
   if (!selfTest.ok) {
     violations.push({
-      range: 'harness',
-      view: 'range',
       rule: 'harness-self-test',
       detail: `overlap detector negative control failed: ${selfTest.detail}`,
     });
@@ -609,23 +591,20 @@ export function runTreeGenerationSweep(): TreeGenerationSweepResult {
     generation_level:
       generationLevels.get(person.id) ?? person.generation_level ?? 1,
   }));
-  const generationMax = Math.max(1, ...generationLevels.values());
   const availableLevels = [...new Set(generationLevels.values())].sort(
     (a, b) => a - b,
   );
   const relById = new Map(relationships.map((entry) => [entry.id, entry]));
   const maps = buildFamilyMaps(layoutPeople, relationships);
+  const peopleById = new Map(layoutPeople.map((person) => [person.id, person]));
+  const emptyCollapsed = new Set<string>();
   const levelOf = (person: FamilyPerson): number =>
     generationLevels.get(person.id) ?? person.generation_level ?? 1;
 
   // ── Fixture shape (guards the coverage promised by the brief) ───────────
-  const fixtureBase: Omit<TreeGenerationSweepViolation, 'rule' | 'detail'> = {
-    range: 'fixture',
-    view: 'range',
-  };
   const fixtureCheck = (ok: boolean, rule: string, detail: string) => {
     checks += 1;
-    if (!ok) violations.push({ ...fixtureBase, rule, detail });
+    if (!ok) violations.push({ rule: `${rule}-fixture`, detail });
   };
   fixtureCheck(
     availableLevels.length === 10 &&
@@ -668,10 +647,8 @@ export function runTreeGenerationSweep(): TreeGenerationSweepResult {
     'fixture-shape',
     'fixture is missing an adoptive or step parent relationship',
   );
-  const halfSiblingParents = (id: string) =>
-    new Set(maps.parentsOf.get(id) ?? []);
-  const f1Parents = halfSiblingParents('f1');
-  const h1Parents = halfSiblingParents('h1');
+  const f1Parents = new Set(maps.parentsOf.get('f1') ?? []);
+  const h1Parents = new Set(maps.parentsOf.get('h1') ?? []);
   fixtureCheck(
     [...f1Parents].filter((id) => h1Parents.has(id)).length === 1 &&
       f1Parents.size === 2 &&
@@ -697,193 +674,347 @@ export function runTreeGenerationSweep(): TreeGenerationSweepResult {
     'fixture has no disconnected branch',
   );
 
-  // ── Range normalization / window selection ──────────────────────────────
-  const normalizationReport = (
-    input: GenerationRange,
-    ok: boolean,
-    detail: string,
-  ) => {
-    checks += 1;
-    if (!ok) {
-      violations.push({
-        range: `${input.from}-${input.to}`,
-        view: 'range',
-        rule: 'range-normalization',
-        detail,
-      });
+  const labelsFor = (focus: FamilyPerson): Record<number, string> => {
+    const labels: Record<number, string> = {};
+    for (const option of buildGenerationOptions(
+      layoutPeople,
+      generationLevels,
+      levelOf(focus),
+    )) {
+      labels[option.level] = `Generation ${option.level} · ${option.relativeLabel}`;
     }
+    return labels;
   };
-  for (const input of SWEEP_RANGES) {
-    const normalized = normalizeGenerationRange(
-      input.from,
-      input.to,
-      generationMax,
-      'from',
-    );
-    const inBounds =
-      input.from >= 1 &&
-      input.to <= generationMax &&
-      input.from <= input.to &&
-      input.to - input.from + 1 <= MAX_GENERATION_RANGE_SPAN;
-    const sane =
-      normalized.from >= 1 &&
-      normalized.to <= generationMax &&
-      normalized.from <= normalized.to &&
-      normalized.to - normalized.from + 1 <= MAX_GENERATION_RANGE_SPAN;
-    normalizationReport(
-      input,
-      sane,
-      `normalize(${input.from}-${input.to}) -> ${normalized.from}-${normalized.to}, outside 1..${generationMax} or span > ${MAX_GENERATION_RANGE_SPAN}`,
-    );
-    if (inBounds) {
-      normalizationReport(
-        input,
-        normalized.from === input.from && normalized.to === input.to,
-        `normalize(${input.from}-${input.to}) changed an in-bounds range to ${normalized.from}-${normalized.to}`,
-      );
-    }
-  }
-  for (let level = 1; level <= generationMax; level += 1) {
-    const window = rangeForGeneration(level, generationMax);
-    checks += 1;
-    const ok =
-      isGenerationInRange(level, window) &&
-      window.from >= 1 &&
-      window.to <= generationMax &&
-      window.from <= window.to &&
-      window.to - window.from + 1 <= MAX_GENERATION_RANGE_SPAN;
-    if (!ok) {
-      violations.push({
-        range: `${level}-${level}`,
-        view: 'range',
-        rule: 'range-for-generation',
-        detail: `rangeForGeneration(${level}) -> ${window.from}-${window.to}`,
-      });
-    }
-  }
 
-  const emptyCollapsed = new Set<string>();
-  const focusIdsChecked = new Set<string>();
+  const spouseIdsOf = (focusId: string): string[] =>
+    maps.spousesOf.get(focusId) ?? [];
 
-  // One focus-view case for a given range and focus person, mirroring the
-  // canvas: clamp the depth controls to the range, build the focus tree, strip
-  // people outside the window, then lay the result out.
-  const checkFocusCase = (
-    range: GenerationRange,
-    rangeLabel: string,
-    focus: FamilyPerson,
-  ): void => {
-    focusIdsChecked.add(focus.id);
-    const focusLevel = levelOf(focus);
-    const ancestorLimit = Math.max(0, focusLevel - range.from);
-    const descendantLimit = Math.max(0, range.to - focusLevel);
-    const ancestorDepth = Math.min(FOCUS_ANCESTOR_GENERATIONS, ancestorLimit);
-    const descendantDepth = Math.min(
-      FOCUS_DESCENDANT_GENERATIONS,
-      descendantLimit,
-    );
-
-    const focusTree = computeFocusTree(
+  // ── Depth state, exactly as the canvas resolves it ──────────────────────
+  const resolveState = (
+    focusId: string,
+    requestedAncestor: number,
+    requestedDescendant: number,
+    pathIds: string[] = [],
+  ): DepthState => {
+    const probe = computeFocusTree(
       layoutPeople,
       relationships,
-      focus.id,
-      ancestorDepth,
-      descendantDepth,
+      focusId,
+      requestedAncestor,
+      requestedDescendant,
       true,
     );
-    const focusVisible = focusTree.people.filter((candidate) =>
-      isGenerationInRange(levelOf(candidate), range),
+    const controls = computeFocusDepthControls(
+      probe.ancestorDepths,
+      probe.descendantDepths,
+      requestedAncestor,
+      requestedDescendant,
     );
-    const focusScope = computeFocusScopeIds(
-      focus.id,
-      maps,
-      ancestorDepth,
-      descendantDepth,
+    const tree = computeFocusTree(
+      layoutPeople,
+      relationships,
+      focusId,
+      controls.ancestorDepth,
+      controls.descendantDepth,
+      true,
     );
-    const labels = focusLabelsFor(layoutPeople, generationLevels, focusLevel);
+    const byId = new Map(tree.people.map((person) => [person.id, person]));
+    for (const pathId of pathIds) {
+      const person = peopleById.get(pathId);
+      if (person) byId.set(pathId, person);
+    }
+    const visiblePeople = [...byId.values()];
+    return {
+      requestedAncestor,
+      requestedDescendant,
+      probe,
+      controls,
+      visiblePeople,
+      key: sortedIds(visiblePeople),
+    };
+  };
 
-    const focusLayout = computeTreeLayout(
-      focusVisible,
-      relationships,
-      emptyCollapsed,
-      labels,
+  const checkState = (
+    focus: FamilyPerson,
+    state: DepthState,
+    stage: string,
+    pathIds: string[],
+  ): void => {
+    const { controls, probe } = state;
+    const label = `${stage} a=${controls.ancestorDepth} d=${controls.descendantDepth}`;
+    const focusId = focus.id;
+
+    // Depth span never exceeds the readability limit.
+    report(
+      controls.ancestorDepth + controls.descendantDepth <= MAX_FOCUS_DEPTH_SPAN,
+      {
+        focusId,
+        rule: 'depth-span',
+        detail: `${label}: ${controls.ancestorDepth} + ${controls.descendantDepth} > ${MAX_FOCUS_DEPTH_SPAN}`,
+      },
     );
-    const focusLayoutRerun = computeTreeLayout(
-      focusVisible,
+
+    // A limited flag is only allowed to be set when more is actually recorded.
+    const ancestorHasMore = probe.maxAncestorDepth > controls.ancestorDepth;
+    const descendantHasMore = probe.maxDescendantDepth > controls.descendantDepth;
+    report(
+      controls.ancestorLimited ===
+        (ancestorHasMore && controls.nextAncestorDepth === undefined),
+      {
+        focusId,
+        rule: 'ancestor-limited-flag',
+        detail: `${label}: limited=${controls.ancestorLimited} more=${ancestorHasMore} next=${String(controls.nextAncestorDepth)}`,
+      },
+    );
+    report(
+      controls.descendantLimited ===
+        (descendantHasMore && controls.nextDescendantDepth === undefined),
+      {
+        focusId,
+        rule: 'descendant-limited-flag',
+        detail: `${label}: limited=${controls.descendantLimited} more=${descendantHasMore} next=${String(controls.nextDescendantDepth)}`,
+      },
+    );
+
+    // The offered next steps are recorded hop depths.
+    if (controls.nextAncestorDepth !== undefined) {
+      report(
+        probe.ancestorDepths.includes(controls.nextAncestorDepth),
+        {
+          focusId,
+          rule: 'next-ancestor-recorded',
+          detail: `${label}: next ancestor ${controls.nextAncestorDepth} not in ${probe.ancestorDepths.join(',')}`,
+        },
+      );
+    }
+    if (controls.nextDescendantDepth !== undefined) {
+      report(
+        probe.descendantDepths.includes(controls.nextDescendantDepth),
+        {
+          focusId,
+          rule: 'next-descendant-recorded',
+          detail: `${label}: next descendant ${controls.nextDescendantDepth} not in ${probe.descendantDepths.join(',')}`,
+        },
+      );
+    }
+
+    const expectedIds = computeFocusScopeIds(
+      focusId,
+      maps,
+      controls.ancestorDepth,
+      controls.descendantDepth,
+    );
+    for (const pathId of pathIds) expectedIds.add(pathId);
+
+    const layout = computeTreeLayout(
+      state.visiblePeople,
       relationships,
       emptyCollapsed,
-      labels,
+      labelsFor(focus),
+    );
+    const rerun = computeTreeLayout(
+      state.visiblePeople,
+      relationships,
+      emptyCollapsed,
+      labelsFor(focus),
     );
     inspectLayout(
-      focusLayout,
-      focusLayoutRerun,
+      layout,
+      rerun,
       {
-        view: 'focus',
-        rangeLabel,
-        range,
-        focusId: focus.id,
-        focusScope,
+        focusId,
+        stateLabel: label,
+        expectedIds,
+        spouseIds: spouseIdsOf(focusId),
         relById,
       },
       report,
     );
   };
 
-  for (const input of SWEEP_RANGES) {
-    const normalized = normalizeGenerationRange(
-      input.from,
-      input.to,
-      generationMax,
-      'from',
+  const initialRequestedDescendant = Math.min(
+    FOCUS_DESCENDANT_GENERATIONS,
+    MAX_FOCUS_DEPTH_SPAN,
+  );
+  const initialRequestedAncestor = Math.min(
+    FOCUS_ANCESTOR_GENERATIONS,
+    MAX_FOCUS_DEPTH_SPAN - initialRequestedDescendant,
+  );
+
+  let expandClicks = 0;
+  let collapseClicks = 0;
+
+  const expandFailure = (
+    focusId: string,
+    axis: string,
+    detail: string,
+  ): void => {
+    report(false, {
+      focusId,
+      rule: 'expand-until-stop',
+      detail: `${axis}: ${detail}`,
+    });
+  };
+
+  // Clicking "show more" must always add cards and respect the depth span.
+  const expandStep = (
+    focus: FamilyPerson,
+    state: DepthState,
+    axis: 'ancestor' | 'descendant',
+    stage: string,
+  ): DepthState => {
+    const nextDepth =
+      axis === 'ancestor'
+        ? state.controls.nextAncestorDepth
+        : state.controls.nextDescendantDepth;
+    if (nextDepth === undefined) return state;
+    expandClicks += 1;
+    const next =
+      axis === 'ancestor'
+        ? resolveState(focus.id, nextDepth, state.requestedDescendant)
+        : resolveState(focus.id, state.requestedAncestor, nextDepth);
+    report(next.key !== state.key, {
+      focusId: focus.id,
+      rule: 'expand-changes-visible',
+      detail: `${stage}: click to ${axis} depth ${nextDepth} left the visible set unchanged`,
+    });
+    report(
+      next.controls.ancestorDepth + next.controls.descendantDepth <=
+        MAX_FOCUS_DEPTH_SPAN,
+      {
+        focusId: focus.id,
+        rule: 'depth-span',
+        detail: `${stage}: click to ${axis} depth ${nextDepth} gives ${next.controls.ancestorDepth} + ${next.controls.descendantDepth} > ${MAX_FOCUS_DEPTH_SPAN}`,
+      },
     );
-    const range: GenerationRange = { from: normalized.from, to: normalized.to };
-    const rangeLabel = `${input.from}-${input.to}`;
+    checkState(focus, next, stage, []);
+    return next;
+  };
 
-    // ── Focus view: every focus person in every generation ───────────────
-    for (const person of layoutPeople) {
-      let focus = person;
-      if (!isGenerationInRange(levelOf(person), range)) {
-        // Range-change path: pick an in-window focus, as the canvas does when
-        // the user narrows the selected generations.
-        const nearest = findNearestPersonInRange(
-          layoutPeople,
-          generationLevels,
-          person,
-          range,
-        );
-        checks += 1;
-        if (!nearest || !isGenerationInRange(levelOf(nearest), range)) {
-          violations.push({
-            range: rangeLabel,
-            view: 'focus',
-            focusId: person.id,
-            rule: 'nearest-in-range',
-            detail: `findNearestPersonInRange(${person.id}) -> ${nearest ? `${nearest.id} (gen ${levelOf(nearest)})` : 'undefined'} for range ${range.from}-${range.to}`,
-          });
-        }
-        if (nearest) focus = nearest;
-      }
-      checkFocusCase(range, rangeLabel, focus);
+  const walkAncestors = (focus: FamilyPerson, initial: DepthState): void => {
+    let state = initial;
+    for (let guard = 0; guard <= MAX_FOCUS_DEPTH_SPAN + 2; guard += 1) {
+      if (state.controls.nextAncestorDepth === undefined) return;
+      state = expandStep(focus, state, 'ancestor', 'expand-ancestors');
     }
-  }
+    expandFailure(focus.id, 'ancestors', 'expansion did not stop');
+  };
 
-  // ── Focus-change path: a newly focused person pulls the range to a window
-  // that contains them (rangeForGeneration). Every person's natural window is
-  // one of SWEEP_RANGES, so the loops above already exercise that state with
-  // the person as focus; assert that coverage explicitly instead of repeating
-  // identical layouts. ───────────────────────────────────────────────────────
-  for (const person of layoutPeople) {
-    checks += 1;
-    if (!focusIdsChecked.has(person.id)) {
-      violations.push({
-        range: 'coverage',
-        view: 'focus',
-        focusId: person.id,
-        rule: 'focus-coverage',
-        detail: `focus person ${person.id} was never used as a focus in any sweep range`,
+  const walkDescendants = (focus: FamilyPerson, initial: DepthState): void => {
+    let state = initial;
+    for (let guard = 0; guard <= MAX_FOCUS_DEPTH_SPAN + 2; guard += 1) {
+      if (state.controls.nextDescendantDepth === undefined) return;
+      state = expandStep(focus, state, 'descendant', 'expand-descendants');
+    }
+    expandFailure(focus.id, 'descendants', 'expansion did not stop');
+  };
+
+  const walkCombined = (
+    focus: FamilyPerson,
+    initial: DepthState,
+  ): DepthState => {
+    let state = initial;
+    for (let guard = 0; guard <= (MAX_FOCUS_DEPTH_SPAN + 2) * 2; guard += 1) {
+      const nextAncestor = state.controls.nextAncestorDepth;
+      const nextDescendant = state.controls.nextDescendantDepth;
+      let axis: 'ancestor' | 'descendant' | undefined;
+      if (guard % 2 === 0 && nextAncestor !== undefined) axis = 'ancestor';
+      else if (nextDescendant !== undefined) axis = 'descendant';
+      else if (nextAncestor !== undefined) axis = 'ancestor';
+      if (axis === undefined) return state;
+      state = expandStep(focus, state, axis, 'expand-combined');
+    }
+    expandFailure(focus.id, 'combined', 'expansion did not stop');
+    return state;
+  };
+
+  const checkCollapseKeepsFirstStep = (
+    focus: FamilyPerson,
+    state: DepthState,
+    stage: string,
+  ): void => {
+    const visible = new Set(state.visiblePeople.map((person) => person.id));
+    const required = [
+      ...(maps.parentsOf.get(focus.id) ?? []),
+      ...(maps.childrenOf.get(focus.id) ?? []),
+    ];
+    for (const id of required) {
+      report(visible.has(id), {
+        focusId: focus.id,
+        rule: 'collapse-keeps-family',
+        detail: `${stage}: collapsing hid ${id}, a parent/child of ${focus.id}`,
       });
     }
+  };
+
+  const walkCollapse = (focus: FamilyPerson, initial: DepthState): void => {
+    let state = initial;
+    // Ancestors collapse to the first recorded step, then descendants do.
+    while (state.controls.canCollapseAncestors) {
+      const floor = state.probe.ancestorDepths[0] ?? 0;
+      const requested = Math.max(
+        previousDepthBefore(
+          state.probe.ancestorDepths,
+          state.controls.ancestorDepth,
+        ),
+        floor,
+      );
+      const next = resolveState(focus.id, requested, state.requestedDescendant);
+      collapseClicks += 1;
+      checkCollapseKeepsFirstStep(focus, next, 'collapse-ancestors');
+      checkState(focus, next, 'collapse-ancestors', []);
+      state = next;
+    }
+    while (state.controls.canCollapseDescendants) {
+      const floor = state.probe.descendantDepths[0] ?? 0;
+      const requested = Math.max(
+        previousDepthBefore(
+          state.probe.descendantDepths,
+          state.controls.descendantDepth,
+        ),
+        floor,
+      );
+      const next = resolveState(focus.id, state.requestedAncestor, requested);
+      collapseClicks += 1;
+      checkCollapseKeepsFirstStep(focus, next, 'collapse-descendants');
+      checkState(focus, next, 'collapse-descendants', []);
+      state = next;
+    }
+  };
+
+  // ── Every focus person: initial, expand to the stop point on each axis and
+  // in combination, collapse back, then union an explorer path. ────────────
+  for (const focus of layoutPeople) {
+    const initial = resolveState(
+      focus.id,
+      initialRequestedAncestor,
+      initialRequestedDescendant,
+    );
+    checkState(focus, initial, 'initial', []);
+    walkAncestors(focus, initial);
+    walkDescendants(focus, initial);
+    const combined = walkCombined(focus, initial);
+    walkCollapse(focus, combined);
+
+    const withPath = resolveState(
+      focus.id,
+      initialRequestedAncestor,
+      initialRequestedDescendant,
+      PATH_NODE_IDS,
+    );
+    checkState(focus, withPath, 'path-union', PATH_NODE_IDS);
   }
+
+  fixtureCheck(
+    expandClicks >= layoutPeople.length,
+    'sweep-workout',
+    `expected at least ${layoutPeople.length} expansion clicks across the focus sweep, got ${expandClicks}`,
+  );
+  fixtureCheck(
+    collapseClicks > 0,
+    'sweep-workout',
+    `expected at least one collapse click across the focus sweep, got ${collapseClicks}`,
+  );
 
   return { checks, violations };
 }
@@ -894,7 +1025,7 @@ export function runTreeGenerationSweep(): TreeGenerationSweepResult {
 
 function formatViolation(violation: TreeGenerationSweepViolation): string {
   const focus = violation.focusId ? ` focus=${violation.focusId}` : '';
-  return `[${violation.rule}] range ${violation.range} view ${violation.view}${focus}: ${violation.detail}`;
+  return `[${violation.rule}]${focus}: ${violation.detail}`;
 }
 
 function printSweepReport(result: TreeGenerationSweepResult): void {
@@ -911,12 +1042,15 @@ function printSweepReport(result: TreeGenerationSweepResult): void {
     grouped.set(violation.rule, list);
   }
 
-  console.log('Tree generation sweep');
+  console.log('Focus depth sweep');
   console.log(
     `  fixture: ${people.length} people, ${relationships.length} relationships, effective generations ${minLevel}..${maxLevel}`,
   );
   console.log(
-    `  ranges: ${SWEEP_RANGES.length} (6 five-generation, 10 single-generation, 3 out-of-bounds), focus persons: ${people.length}`,
+    `  focus persons: ${people.length}; walks: initial, expand ancestors, expand descendants, combined expand, collapse, explorer-path union`,
+  );
+  console.log(
+    `  defaults: ${FOCUS_ANCESTOR_GENERATIONS} generations up / ${FOCUS_DESCENDANT_GENERATIONS} down, max span ${MAX_FOCUS_DEPTH_SPAN}`,
   );
   console.log(`  checks: ${result.checks}`);
   const selfTestFailed = result.violations.some(

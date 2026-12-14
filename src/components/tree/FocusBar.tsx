@@ -126,7 +126,9 @@ export const FocusBar: React.FC<FocusBarProps> = ({
                 className="text-[10px] font-semibold text-emerald-800"
                 title="Five-generation display window"
               >
-                Generations {windowStart}–{windowEnd}
+                {windowStart === windowEnd
+                  ? `Generation ${windowStart}`
+                  : `Generations ${windowStart}–${windowEnd}`}
               </span>
               {isHomePerson && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[9px] font-bold uppercase tracking-wider text-amber-800">
@@ -201,7 +203,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             </button>
           ) : ancestorWindowLimited ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
-              Five-generation limit
+              View limit · focus a relative to go further
             </span>
           ) : maxAncestorDepth === 0 ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
@@ -241,7 +243,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             </button>
           ) : descendantWindowLimited ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">
-              Five-generation limit
+              View limit · focus a relative to go further
             </span>
           ) : maxDescendantDepth === 0 ? (
             <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-500 rounded-lg text-[11px] font-medium">

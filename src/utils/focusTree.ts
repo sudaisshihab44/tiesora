@@ -12,29 +12,15 @@ export interface FocusTreeResult {
   spouseCount: number;
   siblingCount: number;
   /**
-   * Ancestor / descendant hop depths (1 = parents / children) that contain at
-   * least one person inside the generation window. A hop can be empty when
-   * generations skip (a child recorded two levels below one parent) or when
-   * the window cuts it off, so +/− controls step through these lists instead
-   * of plain +1 / −1.
+   * Recorded ancestor / descendant hop depths (1 = parents / children) that
+   * contain at least one person, sorted ascending. +/− controls step through
+   * these lists.
    */
-  ancestorDepthsInWindow: number[];
-  descendantDepthsInWindow: number[];
-  /** In-window people per hop depth, for the "Show …" button counts. */
-  ancestorCountByDepthInWindow: Map<number, number>;
-  descendantCountByDepthInWindow: Map<number, number>;
-}
-
-export const MAX_GENERATION_RANGE_SPAN = 5;
-
-export interface GenerationRange {
-  from: number;
-  to: number;
-}
-
-export interface NormalizedGenerationRange extends GenerationRange {
-  adjusted: boolean;
-  note?: string;
+  ancestorDepths: number[];
+  descendantDepths: number[];
+  /** People per hop depth, for the "Show …" button counts. */
+  ancestorCountByDepth: Map<number, number>;
+  descendantCountByDepth: Map<number, number>;
 }
 
 export interface HomeOnlyTreeState {
@@ -53,10 +39,15 @@ export function isHomeOnlyTreeView(state: HomeOnlyTreeState): boolean {
   );
 }
 
+/** Generations shown above / below a newly focused person. */
 export const FOCUS_ANCESTOR_GENERATIONS = 2;
 export const FOCUS_DESCENDANT_GENERATIONS = 3;
-// Dashboard summary remains the previously requested five-generation label.
-export const TREE_GENERATION_END = 5;
+/**
+ * Readability limit: ancestor depth + descendant depth may not exceed this,
+ * so at most MAX_FOCUS_DEPTH_SPAN + 1 generation steps are on screen. To go
+ * further, focus a person higher or lower in the tree.
+ */
+export const MAX_FOCUS_DEPTH_SPAN = 6;
 export const DEFAULT_HOME_PERSON_NAME = 'Darvesh Mohammed';
 
 export function findConfiguredHomePerson(
@@ -73,189 +64,6 @@ export function findConfiguredHomePerson(
   if (firstGeneration.length === 1) return firstGeneration[0];
   if (matches.length === 1) return matches[0];
   return undefined;
-}
-
-function clampGeneration(level: number, maxGeneration: number): number {
-  return Math.min(Math.max(1, Math.round(level)), Math.max(1, maxGeneration));
-}
-
-/**
- * Enforces From <= To and the five-generation maximum span. The `changed`
- * argument decides which box moves when the range has to be repaired.
- */
-export function normalizeGenerationRange(
-  from: number,
-  to: number,
-  maxGeneration: number,
-  changed: 'from' | 'to' | 'preset' = 'from',
-): NormalizedGenerationRange {
-  let nextFrom = clampGeneration(from, maxGeneration);
-  let nextTo = clampGeneration(to, maxGeneration);
-  let note: string | undefined;
-
-  if (nextFrom > nextTo) {
-    if (changed === 'to') {
-      nextFrom = nextTo;
-    } else {
-      nextTo = nextFrom;
-    }
-    note = 'From cannot be greater than To.';
-  }
-
-  if (nextTo - nextFrom + 1 > MAX_GENERATION_RANGE_SPAN) {
-    if (changed === 'to') {
-      nextFrom = Math.max(1, nextTo - MAX_GENERATION_RANGE_SPAN + 1);
-    } else {
-      nextTo = Math.min(
-        maxGeneration,
-        nextFrom + MAX_GENERATION_RANGE_SPAN - 1,
-      );
-    }
-    note = 'Range is capped at 5 generations.';
-  }
-
-  return {
-    from: nextFrom,
-    to: nextTo,
-    adjusted: Boolean(note),
-    note,
-  };
-}
-
-export function isGenerationInRange(
-  level: number,
-  range: GenerationRange,
-): boolean {
-  return level >= range.from && level <= range.to;
-}
-
-/** Centered five-generation window that contains the requested level. */
-export function rangeForGeneration(
-  level: number,
-  maxGeneration: number,
-): GenerationRange {
-  const max = Math.max(1, maxGeneration);
-  const target = clampGeneration(level, max);
-  let from = Math.max(
-    1,
-    Math.min(target - Math.floor(MAX_GENERATION_RANGE_SPAN / 2), max - 4),
-  );
-  let to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
-  if (target < from) {
-    from = target;
-    to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
-  }
-  if (target > to) {
-    to = target;
-    from = Math.max(1, to - MAX_GENERATION_RANGE_SPAN + 1);
-  }
-  return { from, to };
-}
-
-/**
- * Best five-generation window for a set of levels. Used by path jumps. When a
- * path spans more than five generations, the window that covers the most path
- * levels is selected, preferring one that contains the anchor (usually the
- * first path node).
- */
-export function rangeForGenerations(
-  levels: Iterable<number>,
-  maxGeneration: number,
-  anchorLevel?: number,
-): GenerationRange {
-  const max = Math.max(1, maxGeneration);
-  const unique = [
-    ...new Set(
-      [...levels]
-        .filter((level) => Number.isFinite(level))
-        .map((level) => clampGeneration(level, max)),
-    ),
-  ].sort((a, b) => a - b);
-
-  if (unique.length === 0) {
-    return { from: 1, to: Math.min(max, MAX_GENERATION_RANGE_SPAN) };
-  }
-
-  const min = unique[0];
-  const maxLevel = unique[unique.length - 1];
-  if (maxLevel - min + 1 <= MAX_GENERATION_RANGE_SPAN) {
-    return { from: min, to: maxLevel };
-  }
-
-  const anchor =
-    anchorLevel === undefined ? undefined : clampGeneration(anchorLevel, max);
-  let best = { from: 1, to: Math.min(max, MAX_GENERATION_RANGE_SPAN) };
-  let bestCount = -1;
-  let bestIncludesAnchor = false;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  const lastStart = Math.max(1, max - MAX_GENERATION_RANGE_SPAN + 1);
-
-  for (let from = 1; from <= lastStart; from += 1) {
-    const to = Math.min(max, from + MAX_GENERATION_RANGE_SPAN - 1);
-    const count = unique.filter((level) => level >= from && level <= to).length;
-    const includesAnchor =
-      anchor === undefined || (anchor >= from && anchor <= to);
-    const distance =
-      anchor === undefined ? 0 : Math.abs((from + to) / 2 - anchor);
-
-    if (
-      count > bestCount ||
-      (count === bestCount && includesAnchor && !bestIncludesAnchor) ||
-      (count === bestCount &&
-        includesAnchor === bestIncludesAnchor &&
-        distance < bestDistance)
-    ) {
-      best = { from, to };
-      bestCount = count;
-      bestIncludesAnchor = includesAnchor;
-      bestDistance = distance;
-    }
-  }
-
-  return best;
-}
-
-/**
- * Deterministic nearest-person choice when a range no longer contains the
- * focused person. Ties prefer the same branch, then name and ID order.
- */
-export function findNearestPersonInRange(
-  people: FamilyPerson[],
-  levels: Map<string, number>,
-  focusPerson: FamilyPerson | undefined,
-  range: GenerationRange,
-): FamilyPerson | undefined {
-  const candidates = people.filter((person) => {
-    const level = levels.get(person.id) ?? person.generation_level ?? 1;
-    return isGenerationInRange(level, range);
-  });
-  if (candidates.length === 0) return undefined;
-
-  const focusLevel = focusPerson
-    ? levels.get(focusPerson.id) ?? focusPerson.generation_level ?? 1
-    : undefined;
-  const focusBranch = focusPerson?.branch ?? null;
-  if (focusPerson && focusLevel !== undefined && isGenerationInRange(focusLevel, range)) {
-    return focusPerson;
-  }
-
-  return [...candidates].sort((a, b) => {
-    const aLevel = levels.get(a.id) ?? a.generation_level ?? 1;
-    const bLevel = levels.get(b.id) ?? b.generation_level ?? 1;
-    const aDistance =
-      focusLevel === undefined ? 0 : Math.abs(aLevel - focusLevel);
-    const bDistance =
-      focusLevel === undefined ? 0 : Math.abs(bLevel - focusLevel);
-    if (aDistance !== bDistance) return aDistance - bDistance;
-
-    const aBranch = focusBranch && a.branch === focusBranch ? 0 : 1;
-    const bBranch = focusBranch && b.branch === focusBranch ? 0 : 1;
-    if (aBranch !== bBranch) return aBranch - bBranch;
-
-    return (
-      a.display_name.localeCompare(b.display_name) || a.id.localeCompare(b.id)
-    );
-  })[0];
 }
 
 interface FocusIndex {
@@ -340,8 +148,6 @@ export function computeFocusTree(
   ancestorDepth: number,
   descendantDepth: number,
   includeImmediateFamily = true,
-  /** Whether a person lies inside the selected generation window. */
-  inWindow: (personId: string) => boolean = () => true,
 ): FocusTreeResult {
   const index = buildFocusIndex(people, relationships);
   const focusPerson = index.byId.get(focusPersonId);
@@ -357,10 +163,10 @@ export function computeFocusTree(
       childCount: 0,
       spouseCount: 0,
       siblingCount: 0,
-      ancestorDepthsInWindow: [],
-      descendantDepthsInWindow: [],
-      ancestorCountByDepthInWindow: new Map(),
-      descendantCountByDepthInWindow: new Map(),
+      ancestorDepths: [],
+      descendantDepths: [],
+      ancestorCountByDepth: new Map(),
+      descendantCountByDepth: new Map(),
     };
   }
 
@@ -409,8 +215,8 @@ export function computeFocusTree(
     (depth) => depth === nextDescendantDepth,
   ).length;
 
-  const ancestorCounts = countByDepthInWindow(ancestorDepths, inWindow);
-  const descendantCounts = countByDepthInWindow(descendantDepths, inWindow);
+  const ancestorCounts = countByDepth(ancestorDepths);
+  const descendantCounts = countByDepth(descendantDepths);
 
   return {
     people: people.filter((person) => visibleIds.has(person.id)),
@@ -423,20 +229,17 @@ export function computeFocusTree(
     childCount: (index.childMap.get(focusPersonId) ?? []).length,
     spouseCount: spouseIds.length,
     siblingCount: siblingIds.size,
-    ancestorDepthsInWindow: [...ancestorCounts.keys()].sort((a, b) => a - b),
-    descendantDepthsInWindow: [...descendantCounts.keys()].sort((a, b) => a - b),
-    ancestorCountByDepthInWindow: ancestorCounts,
-    descendantCountByDepthInWindow: descendantCounts,
+    ancestorDepths: [...ancestorCounts.keys()].sort((a, b) => a - b),
+    descendantDepths: [...descendantCounts.keys()].sort((a, b) => a - b),
+    ancestorCountByDepth: ancestorCounts,
+    descendantCountByDepth: descendantCounts,
   };
 }
 
-function countByDepthInWindow(
-  depths: Map<string, number>,
-  inWindow: (personId: string) => boolean,
-): Map<number, number> {
+function countByDepth(depths: Map<string, number>): Map<number, number> {
   const counts = new Map<number, number>();
-  for (const [id, depth] of depths) {
-    if (depth > 0 && inWindow(id)) counts.set(depth, (counts.get(depth) ?? 0) + 1);
+  for (const depth of depths.values()) {
+    if (depth > 0) counts.set(depth, (counts.get(depth) ?? 0) + 1);
   }
   return counts;
 }
@@ -453,4 +256,53 @@ export function previousDepthBefore(depths: number[], current: number): number {
     if (depth < current) previous = depth;
   }
   return previous;
+}
+
+export interface FocusDepthControls {
+  /** Depths actually drawn (≤ requested, never past what is recorded). */
+  ancestorDepth: number;
+  descendantDepth: number;
+  /** Depth the next "Show …" click reveals; undefined when none. */
+  nextAncestorDepth?: number;
+  nextDescendantDepth?: number;
+  canCollapseAncestors: boolean;
+  canCollapseDescendants: boolean;
+  /** True when more is recorded but the readability limit stops expansion. */
+  ancestorLimited: boolean;
+  descendantLimited: boolean;
+}
+
+/**
+ * Turns requested depths into what +/− may do. Collapse keeps at least the
+ * first recorded step (parents / children) visible. Expansion is refused when
+ * ancestor + descendant depth would exceed MAX_FOCUS_DEPTH_SPAN.
+ */
+export function computeFocusDepthControls(
+  ancestorSteps: number[],
+  descendantSteps: number[],
+  requestedAncestorDepth: number,
+  requestedDescendantDepth: number,
+  maxSpan: number = MAX_FOCUS_DEPTH_SPAN,
+): FocusDepthControls {
+  const ancestorDepth = previousDepthBefore(ancestorSteps, requestedAncestorDepth + 1);
+  const descendantDepth = previousDepthBefore(
+    descendantSteps,
+    requestedDescendantDepth + 1,
+  );
+  const nextAncestor = nextDepthAfter(ancestorSteps, ancestorDepth);
+  const nextDescendant = nextDepthAfter(descendantSteps, descendantDepth);
+  const ancestorFits =
+    nextAncestor !== undefined && nextAncestor + descendantDepth <= maxSpan;
+  const descendantFits =
+    nextDescendant !== undefined && ancestorDepth + nextDescendant <= maxSpan;
+  return {
+    ancestorDepth,
+    descendantDepth,
+    nextAncestorDepth: ancestorFits ? nextAncestor : undefined,
+    nextDescendantDepth: descendantFits ? nextDescendant : undefined,
+    canCollapseAncestors: ancestorDepth > (ancestorSteps[0] ?? 0),
+    canCollapseDescendants: descendantDepth > (descendantSteps[0] ?? 0),
+    ancestorLimited: nextAncestor !== undefined && !ancestorFits,
+    descendantLimited: nextDescendant !== undefined && !descendantFits,
+  };
 }
