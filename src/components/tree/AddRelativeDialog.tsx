@@ -607,10 +607,10 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-stone-200 shadow-xl max-w-xl w-full overflow-hidden sm:my-8 animate-in fade-in slide-in-from-bottom sm:zoom-in-95 duration-150 max-h-[90vh] sm:max-h-none flex flex-col">
+    <div className="fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl border border-stone-200 shadow-xl max-w-2xl w-full overflow-hidden animate-in fade-in slide-in-from-bottom sm:zoom-in-95 duration-150 max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-stone-200 bg-stone-50/70">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200 bg-stone-50/70 shrink-0">
           <div>
             <h3 className="text-base font-bold text-stone-900">
               {isEditing
@@ -634,7 +634,8 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 flex-1 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="px-4 sm:px-5 py-3.5 space-y-3 flex-1 overflow-y-auto">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -644,7 +645,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
 
           {/* Relationship Connection Selector (Only when targetPerson exists and not editing) */}
           {targetPerson && !isEditing && (
-            <div className="p-4 bg-emerald-50/50 border border-emerald-900/10 rounded-xl space-y-3">
+            <div className="p-3 bg-emerald-50/50 border border-emerald-900/10 rounded-xl space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-emerald-950">
                   Relationship to {targetPerson.display_name}
@@ -658,20 +659,20 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                 {[
                   { type: 'child', label: 'Child' },
                   { type: 'parent', label: 'Parent' },
                   { type: 'sibling', label: 'Sibling' },
-                  { type: 'spouse', label: 'Spouse / Partner' },
-                  { type: 'adoptive_parent', label: 'Adoptive Parent' },
+                  { type: 'spouse', label: 'Spouse' },
+                  { type: 'adoptive_parent', label: 'Adoptive' },
                   { type: 'step_parent', label: 'Step Parent' },
                 ].map(item => (
                   <button
                     key={item.type}
                     type="button"
                     onClick={() => setRelationshipType(item.type as any)}
-                    className={`py-2 px-2.5 rounded-lg text-xs font-medium border text-center transition-all ${
+                    className={`py-1.5 px-1 rounded-lg text-xs font-medium border text-center whitespace-nowrap transition-all ${
                       relationshipType === item.type
                         ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
                         : 'bg-white text-stone-700 border-stone-200 hover:border-emerald-700/40'
@@ -684,7 +685,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
 
               {/* Relationship Explanation Preview */}
               {relationshipExplanation && (
-                <p className="text-xs text-emerald-900/80 italic pt-1">
+                <p className="text-[11px] text-emerald-900/80 italic">
                   💡 {relationshipExplanation}
                 </p>
               )}
@@ -718,7 +719,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
           {!connectExistingMode && (
             <>
               {/* Names */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Display Name <span className="text-rose-500">*</span>
@@ -760,7 +761,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
               )}
 
               {/* Gender and Living Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Gender
@@ -770,7 +771,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                     onChange={(e) => setGender(e.target.value as Gender)}
                     className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
                   >
-                    <option value="unspecified">Unspecified / Choose Later</option>
+                    <option value="unspecified">Unspecified</option>
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                     <option value="other">Other / Non-Binary</option>
@@ -790,10 +791,22 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                     <option value="unknown">Unknown</option>
                   </select>
                 </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Family Branch
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Paternal, Maternal"
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700"
+                  />
+                </div>
               </div>
 
               {/* Dates & Places */}
-              <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-3">
+              <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-stone-700 mb-1">
@@ -803,25 +816,25 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                       type="date"
                       value={birthDate}
                       onChange={(e) => setBirthDate(e.target.value)}
-                      className="w-full text-xs px-3 py-1.5 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
+                      className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-stone-700 mb-1">
-                      Birthplace (City, State / Country)
+                      Birthplace
                     </label>
                     <input
                       type="text"
                       placeholder="e.g. Boston, MA"
                       value={birthPlace}
                       onChange={(e) => setBirthPlace(e.target.value)}
-                      className="w-full text-xs px-3 py-1.5 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
+                      className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
                     />
                   </div>
                 </div>
 
                 {livingStatus === 'deceased' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-stone-700 mb-1">
                         Date of Death
@@ -830,7 +843,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                         type="date"
                         value={deathDate}
                         onChange={(e) => setDeathDate(e.target.value)}
-                        className="w-full text-xs px-3 py-1.5 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
+                        className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
                       />
                     </div>
                     <div>
@@ -842,39 +855,25 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                         placeholder="e.g. Concord, MA"
                         value={deathPlace}
                         onChange={(e) => setDeathPlace(e.target.value)}
-                        className="w-full text-xs px-3 py-1.5 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
+                        className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 bg-white"
                       />
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Biography / Notes */}
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Biography & Life Summary
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Key milestones, passions, professions, or memories..."
-                  value={biography}
-                  onChange={(e) => setBiography(e.target.value)}
-                  className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 resize-none"
-                />
-              </div>
-
-              {/* Avatar Path & Branch */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+              {/* Biography and photo side by side */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col">
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Family Branch
+                    Biography & Life Summary
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Paternal, Maternal, Vance, Chen"
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    className="w-full text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700"
+                  <textarea
+                    rows={4}
+                    placeholder="Key milestones, passions, professions, or memories..."
+                    value={biography}
+                    onChange={(e) => setBiography(e.target.value)}
+                    className="w-full flex-1 min-h-[5.5rem] text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700 resize-none"
                   />
                 </div>
                 <div>
@@ -900,10 +899,10 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                     }}
                     onDrop={handleAvatarDrop}
                     onDragOver={(event) => event.preventDefault()}
-                    className="border-2 border-dashed border-stone-300 hover:border-emerald-600/60 rounded-xl p-3 bg-stone-50/50 transition-colors cursor-pointer"
+                    className="border-2 border-dashed border-stone-300 hover:border-emerald-600/60 rounded-xl p-2 bg-stone-50/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-16 h-16 rounded-2xl overflow-hidden bg-white border border-stone-200 flex items-center justify-center shrink-0">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-stone-200 flex items-center justify-center shrink-0">
                         {avatarPreview || avatarPath ? (
                           <FamilyImage
                             src={avatarPreview || avatarPath}
@@ -914,17 +913,16 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                           <Camera className="w-6 h-6 text-stone-400" />
                         )}
                       </div>
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="text-xs font-semibold text-stone-800">
                           {avatarPreview || avatarPath
                             ? 'Change profile photo'
                             : 'Upload profile photo'}
                         </p>
-                        <p className="text-[11px] text-stone-500 leading-relaxed">
-                          Drag & drop or click to browse. JPG, JPEG, PNG, WEBP —
-                          maximum 5 MB. Large images are resized automatically.
+                        <p className="text-[10px] text-stone-500 leading-snug">
+                          Drop or click · JPG, PNG, WEBP · max 5 MB
                         </p>
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           <button
                             type="button"
                             onClick={(event) => {
@@ -996,15 +994,17 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                       setAvatarPreview(null);
                       setAvatarError(null);
                     }}
-                    className="w-full mt-2 text-xs px-3 py-2 border border-stone-300 rounded-lg outline-none focus:border-emerald-700"
+                    className="w-full mt-1.5 text-xs px-3 py-1.5 border border-stone-300 rounded-lg outline-none focus:border-emerald-700"
                   />
                 </div>
               </div>
             </>
           )}
 
-          {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-200">
+          </div>
+
+          {/* Footer Actions — always visible */}
+          <div className="flex items-center justify-end gap-3 px-5 py-3 border-t border-stone-200 bg-stone-50/70 shrink-0">
             <button
               type="button"
               onClick={onClose}
