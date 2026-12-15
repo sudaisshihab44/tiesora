@@ -306,3 +306,34 @@ export function computeFocusDepthControls(
     descendantLimited: nextDescendant !== undefined && !descendantFits,
   };
 }
+
+export interface AncestorLine {
+  /** The person followed by every recorded ancestor, nearest first. */
+  people: FamilyPerson[];
+  /** Number of ancestors (excludes the person). */
+  ancestorCount: number;
+  /** Deepest hop reached: 1 = parents, 2 = grandparents, … */
+  depth: number;
+}
+
+/**
+ * "Trace back": the person plus all recorded ancestors through parent,
+ * adoptive-parent and step-parent links, however many generations up.
+ * Cycle-safe; no generation limit.
+ */
+export function computeAncestorLine(
+  people: FamilyPerson[],
+  relationships: Relationship[],
+  personId: string,
+): AncestorLine {
+  const index = buildFocusIndex(people, relationships);
+  if (!index.byId.has(personId)) return { people: [], ancestorCount: 0, depth: 0 };
+  const depths = collectDepths(personId, index.parentMap);
+  const ordered = [...depths.entries()].sort((a, b) => a[1] - b[1]);
+  return {
+    people: ordered.map(([id]) => index.byId.get(id)!),
+    ancestorCount: ordered.length - 1,
+    depth: ordered.length > 1 ? ordered[ordered.length - 1][1] : 0,
+  };
+}
+

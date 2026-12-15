@@ -1,5 +1,6 @@
 import {
   MAX_FOCUS_DEPTH_SPAN,
+  computeAncestorLine,
   computeFocusDepthControls,
   computeFocusTree,
   findConfiguredHomePerson,
@@ -340,6 +341,37 @@ export function runFocusTreeTestSuite(): {
       actual,
       passed: actual === 'floor 1/false raised 3/true',
       notes: 'A request below the first recorded ancestor step snaps back to it instead of hiding parents.',
+    });
+  }
+
+  {
+    const line = computeAncestorLine(PEOPLE, RELATIONSHIPS, 'f');
+    const ids = new Set(line.people.map((p) => p.id));
+    const actual = `${line.people[0]?.id} ancestors=${line.ancestorCount} depth=${line.depth} ggp=${ids.has('ggp')} spouse=${ids.has('s1')} child=${ids.has('c1')} aunt=${ids.has('aunt')}`;
+    const expected = `f ancestors=${line.ancestorCount} depth=${line.depth} ggp=true spouse=false child=false aunt=false`;
+    results.push({
+      title: 'Trace back returns every recorded ancestor and nothing else',
+      expected,
+      actual,
+      passed: actual === expected && line.depth >= 3 && line.ancestorCount >= 4,
+      notes: 'The ancestor line climbs to the great-grandfather and excludes spouses, children and collateral relatives.',
+    });
+  }
+
+  {
+    const cyclic = [
+      ...RELATIONSHIPS,
+      relationship('cycle', 'f', 'ggp'),
+    ];
+    const line = computeAncestorLine(PEOPLE, cyclic, 'f');
+    const unique = new Set(line.people.map((p) => p.id)).size === line.people.length;
+    const missing = computeAncestorLine(PEOPLE, RELATIONSHIPS, 'nobody');
+    const actual = `unique=${unique} missing=${missing.people.length}`;
+    results.push({
+      title: 'Trace back is cycle-safe and empty for unknown people',
+      expected: 'unique=true missing=0',
+      actual,
+      passed: actual === 'unique=true missing=0',
     });
   }
 

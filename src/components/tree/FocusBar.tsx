@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Check,
   Crosshair,
+  History,
   Home,
   Maximize2,
   Minus,
@@ -45,6 +46,11 @@ interface FocusBarProps {
   onGoHome: () => void;
   homeOnly?: boolean;
   onShowChildren?: () => void;
+  /** Trace back: the focused person's whole ancestor line. */
+  canTraceBack?: boolean;
+  tracing?: boolean;
+  traceAncestorCount?: number;
+  onToggleTraceBack?: () => void;
 }
 
 function ancestorGenerationLabel(depth: number): string {
@@ -93,6 +99,10 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   onGoHome,
   homeOnly = false,
   onShowChildren,
+  canTraceBack = false,
+  tracing = false,
+  traceAncestorCount = 0,
+  onToggleTraceBack,
 }) => {
   const canExpandAncestors = nextAncestorDepth !== undefined;
   const canCollapseAncestors = ancestorDepth > minAncestorDepth;
@@ -113,8 +123,8 @@ export const FocusBar: React.FC<FocusBarProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
-                <Crosshair className="w-3 h-3" />
-                Focused view
+                {tracing ? <History className="w-3 h-3" /> : <Crosshair className="w-3 h-3" />}
+                {tracing ? 'Trace back' : 'Focused view'}
               </span>
               <span className="text-stone-300">·</span>
               <span className="text-[10px] font-medium text-stone-400 flex items-center gap-1">
@@ -124,7 +134,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
               <span className="text-stone-300">·</span>
               <span
                 className="text-[10px] font-semibold text-emerald-800"
-                title="Five-generation display window"
+                title="Generations on screen"
               >
                 {windowStart === windowEnd
                   ? `Generation ${windowStart}`
@@ -168,7 +178,32 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             </button>
           )}
 
-          {homeOnly ? (
+          {(canTraceBack || tracing) && onToggleTraceBack && (
+            <button
+              type="button"
+              onClick={onToggleTraceBack}
+              aria-pressed={tracing}
+              title={
+                tracing
+                  ? 'Return to the focused view'
+                  : `Trace ${focusPerson.display_name}'s ancestors back to the oldest recorded generation`
+              }
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors flex items-center gap-1 border ${
+                tracing
+                  ? 'bg-emerald-800 border-emerald-800 text-white hover:bg-emerald-900'
+                  : 'bg-white border-emerald-700/30 text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              {tracing ? 'Exit trace' : 'Trace back'}
+            </button>
+          )}
+
+          {tracing ? (
+            <span className="px-2.5 py-1.5 bg-stone-50 border border-stone-200 text-stone-600 rounded-lg text-[11px] font-medium">
+              {traceAncestorCount} ancestor{traceAncestorCount === 1 ? '' : 's'} · back to Gen {windowStart}
+            </span>
+          ) : homeOnly ? (
             childCount > 0 && onShowChildren ? (
               <button
                 type="button"

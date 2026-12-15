@@ -14,6 +14,7 @@ import {
   computeEffectiveGenerations,
 } from '../../utils/generations';
 import {
+  computeAncestorLine,
   computeFocusDepthControls,
   computeFocusTree,
   findConfiguredHomePerson,
@@ -82,6 +83,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const [focusDescendantDepth, setFocusDescendantDepth] = useState(1);
   const [showImportModal, setShowImportModal] = useState(false);
   const [homeOnly, setHomeOnly] = useState(true);
+  const [traceBack, setTraceBack] = useState(false);
   const [incrementalHome, setIncrementalHome] = useState(false);
 
   const panRef = useRef(pan);
@@ -352,7 +354,24 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   // Relationship Explorer path nodes are unioned into the focus branch so
   // "View on Family Tree" shows the whole path, however many generations it
   // spans, without duplicating people already in the focus tree.
+  // "Trace back" shows the focused person's full ancestor line, every
+  // generation up to the oldest recorded ancestor, with no depth limit.
+  const isTracing = traceBack && !isHomeOnlyView && pathHighlightIds.length === 0;
+  const ancestorLine = useMemo(
+    () =>
+      isTracing && focusPerson
+        ? computeAncestorLine(treePeople, relationships, focusPerson.id)
+        : null,
+    [isTracing, focusPerson?.id, treePeople, relationships],
+  );
+
+  // Any new focus, path or home view leaves trace mode.
+  useEffect(() => {
+    setTraceBack(false);
+  }, [focusPerson?.id, pathHighlightIds.length, isHomeOnlyView]);
+
   const visiblePeople = useMemo(() => {
+    if (ancestorLine) return ancestorLine.people;
     const peopleById = new Map(
       focusTree.people.map((person) => [person.id, person]),
     );
@@ -361,7 +380,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       if (person) peopleById.set(id, person);
     }
     return [...peopleById.values()];
-  }, [focusTree.people, pathHighlightIds, layoutPeople]);
+  }, [ancestorLine, focusTree.people, pathHighlightIds, layoutPeople]);
 
   const visibleGenerationSpan = useMemo(() => {
     const levels = visiblePeople.map(
@@ -575,7 +594,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   }, [fitToScreen]);
 
   const centerAutoView = useCallback(() => {
-    if (pathHighlightIds.length > 0) {
+    if (pathHighlightIds.length > 0 || isTracing) {
       // A Relationship Explorer path must stay fully in frame. Without this,
       // the range and focus effects re-center on the focus card in the same
       // frame and push the rest of the path off-screen.
@@ -583,12 +602,21 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       return;
     }
     centerFocusInViewport();
-  }, [fitToScreen, centerFocusInViewport, pathHighlightIds.length]);
+  }, [fitToScreen, centerFocusInViewport, pathHighlightIds.length, isTracing]);
 
   const centerAutoViewRef = useRef(centerAutoView);
   useEffect(() => {
     centerAutoViewRef.current = centerAutoView;
   }, [centerAutoView]);
+
+  // Entering or leaving trace mode re-frames the tree.
+  const traceFrameRef = useRef(false);
+  useEffect(() => {
+    if (traceFrameRef.current === isTracing) return;
+    traceFrameRef.current = isTracing;
+    const frame = requestAnimationFrame(() => centerAutoViewRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [isTracing, layout.nodes.length]);
 
   useEffect(() => {
     if (pathHighlightIds.length === 0) return;
@@ -1179,6 +1207,14 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           onGoHome={handleGoHomePerson}
           homeOnly={isHomeOnlyView}
           onShowChildren={handleShowChildren}
+          canTraceBack={
+            !isHomeOnlyView &&
+            pathHighlightIds.length === 0 &&
+            focusTree.parentCount > 0
+          }
+          tracing={isTracing}
+          traceAncestorCount={ancestorLine?.ancestorCount ?? 0}
+          onToggleTraceBack={() => setTraceBack((value) => !value)}
         />
       )}
 
