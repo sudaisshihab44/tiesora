@@ -8,6 +8,7 @@ import {
   Plus,
   X,
   FileUp,
+  Mouse,
 } from 'lucide-react';
 import { FamilyPerson } from '../../types';
 import { MemberAvatar } from '../common/MemberAvatar';
@@ -18,6 +19,9 @@ interface TreeControlsProps {
   onZoomOut: () => void;
   onResetZoom: () => void;
   onFitToScreen: () => void;
+  /** When true a plain mouse wheel zooms; otherwise it scrolls the tree. */
+  wheelZooms?: boolean;
+  onToggleWheelZoom?: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   people: FamilyPerson[];
@@ -33,6 +37,8 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
   onZoomOut,
   onResetZoom,
   onFitToScreen,
+  wheelZooms = false,
+  onToggleWheelZoom,
   searchQuery,
   onSearchChange,
   people,
@@ -132,6 +138,29 @@ export const TreeControls: React.FC<TreeControlsProps> = ({
           <button onClick={onResetZoom} title="Reset Zoom" className="p-1.5 hover:bg-stone-100 rounded-lg transition-colors">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
+          {onToggleWheelZoom && (
+            <>
+              <div className="w-px h-4 bg-stone-200 mx-0.5" />
+              <button
+                type="button"
+                onClick={onToggleWheelZoom}
+                aria-pressed={wheelZooms}
+                title={
+                  wheelZooms
+                    ? 'Mouse wheel zooms. Click to scroll with the wheel instead (Ctrl + wheel still zooms).'
+                    : 'Mouse wheel scrolls. Click to zoom with the wheel instead (Ctrl + wheel zooms anytime).'
+                }
+                className={`flex items-center gap-1 p-1.5 rounded-lg transition-colors ${
+                  wheelZooms ? 'bg-emerald-50 text-emerald-800' : 'hover:bg-stone-100'
+                }`}
+              >
+                <Mouse className="w-3.5 h-3.5" />
+                <span className="text-[10px] font-medium hidden sm:inline">
+                  {wheelZooms ? 'Wheel: zoom' : 'Wheel: scroll'}
+                </span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* Add Member — admin only */}

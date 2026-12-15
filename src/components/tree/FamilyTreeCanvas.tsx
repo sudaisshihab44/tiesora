@@ -29,6 +29,12 @@ import { TreeControls } from './TreeControls';
 import { FocusBar } from './FocusBar';
 import { ImportFamilyTreeModal } from './ImportFamilyTreeModal';
 
+const WHEEL_ZOOM_STORAGE_KEY = 'tiesora.tree.wheelZooms';
+/** Card height used by computeTreeLayout. */
+const TREE_CARD_HEIGHT = 110;
+/** Space kept below the last row when scrolling to the bottom of the tree. */
+const TREE_PAN_EDGE_GAP = 24;
+
 interface FamilyTreeCanvasProps {
   people: FamilyPerson[];
   relationships: Relationship[];
@@ -85,6 +91,24 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const [homeOnly, setHomeOnly] = useState(true);
   const [traceBack, setTraceBack] = useState(false);
   const [incrementalHome, setIncrementalHome] = useState(false);
+  const [wheelZooms, setWheelZooms] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(WHEEL_ZOOM_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleWheelZoom = useCallback(() => {
+    setWheelZooms((previous) => {
+      const next = !previous;
+      try {
+        localStorage.setItem(WHEEL_ZOOM_STORAGE_KEY, String(next));
+      } catch {
+        // Storage can be unavailable in private mode; keep the in-memory choice.
+      }
+      return next;
+    });
+  }, []);
 
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
@@ -254,17 +278,33 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   // React's onWheel is passive in some browsers, so attach a native
   // non-passive listener. This keeps the page still while the cursor-anchored
   // tree zoom runs smoothly.
+  // By default the wheel scrolls the tree (Shift scrolls sideways). Ctrl/⌘ +
+  // wheel and trackpad pinch always zoom; the "wheel zooms" setting makes a
+  // plain wheel zoom too.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      const factor = Math.exp(-event.deltaY * 0.0015);
-      zoomAtPoint(event.clientX, event.clientY, factor);
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? container.clientHeight : 1;
+      const deltaX = event.deltaX * unit;
+      const deltaY = event.deltaY * unit;
+      if (wheelZooms || event.ctrlKey || event.metaKey) {
+        const factor = Math.exp(-deltaY * 0.0015);
+        zoomAtPoint(event.clientX, event.clientY, factor);
+        return;
+      }
+      const sideways = event.shiftKey && deltaX === 0;
+      const current = pendingPanRef.current;
+      schedulePan({
+        x: current.x - (sideways ? deltaY : deltaX),
+        y: current.y - (sideways ? 0 : deltaY),
+      });
     };
     container.addEventListener('wheel', onWheel, { passive: false });
     return () => container.removeEventListener('wheel', onWheel);
-  }, [zoomAtPoint, focusPerson?.id]);
+  }, [zoomAtPoint, schedulePan, wheelZooms, focusPerson?.id]);
 
   const focusPersonOnly = useCallback(
     (person: FamilyPerson) => {
@@ -416,11 +456,25 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
       return;
     }
     const topmostY = Math.min(...nodes.map((node) => node.y));
-    clampPanYRef.current = (panY, currentZoom) =>
-      Math.max(
-        panY,
-        TREE_SAFE_AREA_TOP_MARGIN - topmostY * currentZoom,
+    const bottommostY = Math.max(
+      ...nodes.map((node) => node.y + TREE_CARD_HEIGHT),
+    );
+    clampPanYRef.current = (panY, currentZoom) => {
+      const viewHeight = containerRef.current?.clientHeight ?? 0;
+      // Top row may not sit above the safe margin while the tree fits, but a
+      // tree taller than the view can scroll until its bottom row is in view.
+      const topLimit = TREE_SAFE_AREA_TOP_MARGIN - topmostY * currentZoom;
+      if (viewHeight <= 0) return Math.max(panY, topLimit);
+      const bottomLimit =
+        viewHeight - TREE_PAN_EDGE_GAP - bottommostY * currentZoom;
+      const minPanY = Math.min(topLimit, bottomLimit);
+      // Keep the top row from leaving through the bottom of the view.
+      const maxPanY = Math.max(
+        topLimit,
+        viewHeight - TREE_PAN_EDGE_GAP - TREE_CARD_HEIGHT * currentZoom - topmostY * currentZoom,
       );
+      return Math.min(Math.max(panY, minPanY), maxPanY);
+    };
   }, [layout.nodes]);
 
   useEffect(() => {
@@ -1161,7 +1215,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   );
 
   return (
-    <div className="relative w-full h-[calc(100vh-3.5rem)] bg-stone-50 overflow-hidden select-none flex flex-col">
+    <div className="relative w-full h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-3.5rem)] bg-stone-50 overflow-hidden select-none flex flex-col">
       {focusPerson && (
         <FocusBar
           focusPerson={focusPerson}
@@ -1231,6 +1285,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           onFitToScreen={() =>
             fitToScreen(true)
           }
+          wheelZooms={wheelZooms}
+          onToggleWheelZoom={toggleWheelZoom}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           people={treePeople}
