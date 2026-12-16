@@ -1,6 +1,6 @@
 # Interactive Family Tree — Focused View
 
-Status: updated 2026-12-14. **Range View and the Gen From–To selector were
+Status: updated 2026-12-16 (Trace back, wheel scrolling). 2026-12-14: **Range View and the Gen From–To selector were
 removed.** The tree is a single person-centred view with no generation window.
 Sections further down that mention Range View, generation ranges or presets are
 kept only as history.
@@ -172,20 +172,41 @@ Focused View is the person-centered mode.
 
 - The selected person is centered and their parents, siblings, spouse(s), and
   children are laid out around them.
-- Up to two ancestor and three descendant generations are shown, never outside
-  the selected range.
+- Two ancestor and three descendant generations are shown by default.
 - The `↑ +/−` and `↓ +/−` controls on the selected card add or remove one
-  generation at a time.
+  generation at a time, up to six generations in total ("View limit · focus a
+  relative to go further").
 - Automatic framing prefers a readable whole-branch fit; if the branch is too
   wide, the selected card stays centered at a 35% view.
 
 The selected card is centered in the usable canvas, and the visible branch is
 fitted around it. The **center** control re-centers the selected person, and
-**Fit** can show the whole visible branch. In Range View, **Fit** shows the
-whole selected range.
+**Fit** shows the whole visible branch.
 
-The dashboard “Tree generations 5” stat now matches the five-generation maximum
-range.
+The dashboard "Tree generations" stat is the highest stored generation number
+(Gen I through X for the Darvesh family).
+
+### Trace back
+
+**Trace back** in the focus bar shows the focused person's whole ancestor line
+(parents, adoptive and step-parents, all the way up, cycle-safe) with no
+generation limit, and fits it to the screen. The bar reads "N ancestors · back
+to Gen X". **Exit trace** returns to the normal focused view. It is hidden in the
+Darvesh-only home view, while a relationship path is shown, and for people with
+no recorded parents.
+
+## Moving around the tree
+
+- **Drag** (mouse or one finger) moves the tree in any direction. A tree taller
+  than the screen can be moved until its last row is in view; the top row can't
+  be pushed off the bottom of the screen.
+- **Mouse wheel** scrolls the tree by default (Shift + wheel scrolls sideways).
+- **Ctrl/⌘ + wheel** and **trackpad pinch** always zoom at the cursor.
+- The **Wheel: scroll / Wheel: zoom** button next to the zoom controls makes a
+  plain wheel zoom instead. The choice is saved in the browser
+  (`localStorage` key `tiesora.tree.wheelZooms`).
+- On screens narrower than 768 px the canvas stops above the bottom tab bar, so
+  no row is hidden behind it.
 
 ## Toolbar-safe centering
 
@@ -256,8 +277,9 @@ rewrite the configured home.
 - Arrows appear only when another recorded generation can be shown inside the
   chosen range. One click shows or hides exactly one generation; no no-op
   arrows.
-- Panning, cursor-anchored wheel zoom, pinch zoom, and programmatic centering use
-  a smooth transform transition.
+- Panning (drag or wheel), cursor-anchored zoom (Ctrl + wheel, pinch, or the
+  wheel when set to zoom), and programmatic centering use a smooth transform
+  transition. See "Moving around the tree".
 - Cards and connector layers are memoized so pan/zoom does not rebuild the whole
   tree on every frame.
 

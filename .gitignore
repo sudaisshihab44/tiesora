@@ -15,3 +15,6 @@ supabase/.branches/
 .env*
 
 .orch/
+
+# Family data fill (contains real family data; never commit or deploy)
+family-fill/
