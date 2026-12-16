@@ -1,8 +1,8 @@
 import type { FamilyPerson } from '../../types';
-import { db, defined, execute, queryMany, queryOne } from './core';
+import { db, execute, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
-import { mapPerson, toDbDate } from './mappers';
+import { mapPerson, toDbDate, toPersonUpdateRow } from './mappers';
 import type { PersonRow } from './rows';
 
 export type NewPerson = Omit<
@@ -82,42 +82,7 @@ export async function updatePerson(
   personId: string,
   updates: PersonUpdates,
 ): Promise<FamilyPerson> {
-  const row = defined({
-    full_name: updates.full_name?.trim(),
-    display_name: updates.display_name?.trim(),
-    gender: updates.gender,
-    birth_date:
-      updates.birth_date === undefined
-        ? undefined
-        : toDbDate(updates.birth_date),
-    birth_place:
-      updates.birth_place === undefined
-        ? undefined
-        : updates.birth_place.trim() || null,
-    death_date:
-      updates.death_date === undefined
-        ? undefined
-        : toDbDate(updates.death_date),
-    death_place:
-      updates.death_place === undefined
-        ? undefined
-        : updates.death_place.trim() || null,
-    date_precision: updates.date_precision,
-    living_status: updates.living_status,
-    biography:
-      updates.biography === undefined
-        ? undefined
-        : updates.biography.trim() || null,
-    avatar_path:
-      updates.avatar_path === undefined
-        ? undefined
-        : updates.avatar_path || null,
-    generation_level: updates.generation_level,
-    branch:
-      updates.branch === undefined
-        ? undefined
-        : updates.branch.trim() || null,
-  });
+  const row = toPersonUpdateRow(updates);
 
   if (Object.keys(row).length === 0) {
     return getPerson(personId);

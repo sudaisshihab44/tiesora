@@ -894,13 +894,39 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
     }
   };
 
-  const handleTouchEnd = () => setIsDragging(false);
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    // After a pinch, one finger may stay down and keep dragging. Re-seed the
+    // drag from that finger and the current pan, or the next move would pan
+    // relative to the pinch midpoint and make the tree jump.
+    if (event.touches.length === 1) {
+      const touch = event.touches[0];
+      touchStartRef.current = {
+        x: touch.clientX - panRef.current.x,
+        y: touch.clientY - panRef.current.y,
+      };
+      return;
+    }
+    if (event.touches.length === 0) setIsDragging(false);
+  };
 
   const handleFocusPerson = useCallback(
     (person: FamilyPerson) => {
       focusPersonOnly(person);
     },
     [focusPersonOnly],
+  );
+
+  // Search "Locate": also re-centre when the chosen person is already the
+  // focus (the focus effect only re-centres when the focus or depth changes).
+  const handleLocatePerson = useCallback(
+    (person: FamilyPerson) => {
+      const alreadyFocused = focusPerson?.id === person.id;
+      focusPersonOnly(person);
+      if (alreadyFocused) {
+        requestAnimationFrame(() => centerAutoViewRef.current());
+      }
+    },
+    [focusPerson?.id, focusPersonOnly],
   );
 
   const handleShowChildren = useCallback(() => {
@@ -1290,7 +1316,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           people={treePeople}
-          onSelectPerson={handleFocusPerson}
+          onSelectPerson={handleLocatePerson}
           onAddNewMember={onAddRelative ? () => onAddRelative() : undefined}
           onImportFamilyTree={userIsAdmin ? () => setShowImportModal(true) : undefined}
         />

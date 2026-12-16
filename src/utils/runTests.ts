@@ -4,6 +4,7 @@ import { runTreeViewportTestSuite } from './treeViewport.test';
 import { runTreeLayoutTestSuite } from './treeLayout.test';
 import { runAssistantEngineTestSuite } from './assistantEngine.test';
 import { runDbMapperTestSuite } from '../services/db/mappers.test';
+import { runGenerationsTestSuite } from './generations.test';
 
 interface SuiteResult {
   total: number;
@@ -51,9 +52,12 @@ printSuite('Heritage Inquiries', assistant);
 const mappers = runDbMapperTestSuite();
 printSuite('Supabase Data Mappers', mappers);
 
-const total = relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
-const passed = relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
-const failed = relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
+const generations = runGenerationsTestSuite();
+printSuite('Effective Generations', generations);
+
+const total = generations.total + relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
+const passed = generations.passed + relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
+const failed = generations.failed + relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
 
 console.log('\n=========================================');
 console.log(`Total: ${total} | Passed: ${passed} | Failed: ${failed}`);

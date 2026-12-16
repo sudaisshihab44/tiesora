@@ -6,6 +6,8 @@ const PARENT_TYPES = new Set([
   'step_parent',
 ]);
 
+const SPOUSE_TYPES = new Set(['spouse', 'partner']);
+
 export interface GenerationOption {
   level: number;
   count: number;
@@ -34,9 +36,42 @@ export function computeEffectiveGenerations(
       relationship.source_person_id !== relationship.target_person_id,
   );
 
+  // A person who married in and has no recorded parents has no generation
+  // evidence of their own (imports leave them at the default 1), so they take
+  // their partner's generation. Only partners who do have recorded parents
+  // anchor this, so two parentless spouses never pull on each other.
+  const hasParents = new Set(parentLinks.map((link) => link.target_person_id));
+  const spouseAnchors = new Map<string, string[]>();
+  for (const relationship of relationships) {
+    if (!SPOUSE_TYPES.has(relationship.relationship_type)) continue;
+    const a = relationship.source_person_id;
+    const b = relationship.target_person_id;
+    if (a === b) continue;
+    if (!hasParents.has(a) && hasParents.has(b)) {
+      spouseAnchors.set(a, [...(spouseAnchors.get(a) ?? []), b]);
+    } else if (!hasParents.has(b) && hasParents.has(a)) {
+      spouseAnchors.set(b, [...(spouseAnchors.get(b) ?? []), a]);
+    }
+  }
+
   // Iterate to a stable state. The cap prevents cycles from looping forever.
-  for (let pass = 0; pass < 12; pass++) {
+  const maxPasses = Math.max(12, people.length + 2);
+  for (let pass = 0; pass < maxPasses; pass++) {
     let changed = false;
+    for (const [personId, partnerIds] of spouseAnchors) {
+      if (!levels.has(personId)) continue;
+      let target: number | undefined;
+      for (const partnerId of partnerIds) {
+        const partnerLevel = levels.get(partnerId);
+        if (partnerLevel !== undefined && (target === undefined || partnerLevel < target)) {
+          target = partnerLevel;
+        }
+      }
+      if (target !== undefined && levels.get(personId) !== target) {
+        levels.set(personId, target);
+        changed = true;
+      }
+    }
     for (const relationship of parentLinks) {
       const parentLevel = levels.get(relationship.source_person_id);
       const childLevel = levels.get(relationship.target_person_id);

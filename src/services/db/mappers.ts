@@ -1,3 +1,4 @@
+import type { PersonUpdates } from './people';
 import type {
   AppNotification,
   AuditLog,
@@ -325,4 +326,52 @@ export function normalizeRelationshipEndpoints(input: {
 /** True for storage object paths, false for external URLs / data URIs. */
 export function isStoragePath(value: string): boolean {
   return Boolean(value) && !/^(https?:|data:|blob:)/i.test(value);
+}
+
+/**
+ * Builds the family_people UPDATE row from a partial edit. A field that is
+ * undefined is left out (not changed); an empty string clears it (null).
+ */
+export function toPersonUpdateRow(
+  updates: PersonUpdates,
+): Record<string, unknown> {
+  const row = {
+    full_name: updates.full_name?.trim(),
+    display_name: updates.display_name?.trim(),
+    gender: updates.gender,
+    birth_date:
+      updates.birth_date === undefined
+        ? undefined
+        : toDbDate(updates.birth_date),
+    birth_place:
+      updates.birth_place === undefined
+        ? undefined
+        : updates.birth_place.trim() || null,
+    death_date:
+      updates.death_date === undefined
+        ? undefined
+        : toDbDate(updates.death_date),
+    death_place:
+      updates.death_place === undefined
+        ? undefined
+        : updates.death_place.trim() || null,
+    date_precision: updates.date_precision,
+    living_status: updates.living_status,
+    biography:
+      updates.biography === undefined
+        ? undefined
+        : updates.biography.trim() || null,
+    avatar_path:
+      updates.avatar_path === undefined
+        ? undefined
+        : updates.avatar_path || null,
+    generation_level: updates.generation_level,
+    branch:
+      updates.branch === undefined
+        ? undefined
+        : updates.branch.trim() || null,
+  };
+  return Object.fromEntries(
+    Object.entries(row).filter(([, value]) => value !== undefined),
+  );
 }

@@ -9,6 +9,7 @@ import {
   mapRelationship,
   normalizeRelationshipEndpoints,
   toDbDate,
+  toPersonUpdateRow,
 } from './mappers';
 import type {
   ChangeRequestRow,
@@ -255,6 +256,31 @@ export function runDbMapperTestSuite(): {
   check('storage path detected', isStoragePath('f1/photo.jpg'), true);
   check('https URL is not a storage path', isStoragePath('https://example.com/a.jpg'), false);
   check('data URI is not a storage path', isStoragePath('data:image/png;base64,abc'), false);
+
+  // Editing a person: a cleared field must be saved as empty (null), and a
+  // field that was not sent must be left alone.
+  check(
+    'edit row clears emptied fields',
+    toPersonUpdateRow({
+      birth_date: '',
+      birth_place: '  ',
+      death_date: '',
+      death_place: '',
+      biography: '',
+    }),
+    {
+      birth_date: null,
+      birth_place: null,
+      death_date: null,
+      death_place: null,
+      biography: null,
+    },
+  );
+  check(
+    'edit row leaves unsent fields out',
+    toPersonUpdateRow({ display_name: ' Jane ' }),
+    { display_name: 'Jane' },
+  );
 
   const passed = results.filter((r) => r.passed).length;
   return {

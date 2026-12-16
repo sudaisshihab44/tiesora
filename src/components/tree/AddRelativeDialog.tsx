@@ -264,12 +264,14 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
           display_name: displayName.trim(),
           gender,
           living_status: livingStatus,
-          birth_date: birthDate || undefined,
-          birth_place: birthPlace.trim() || undefined,
-          death_date: deathDate || undefined,
-          death_place: deathPlace.trim() || undefined,
+          // Send '' (not undefined) so a cleared field is saved as empty;
+          // undefined is dropped by the update and the old value would stay.
+          birth_date: birthDate,
+          birth_place: birthPlace.trim(),
+          death_date: deathDate,
+          death_place: deathPlace.trim(),
           date_precision: datePrecision,
-          biography: biography.trim() || undefined,
+          biography: biography.trim(),
           avatar_path: resolvedAvatarPath ?? null,
           branch,
         });
