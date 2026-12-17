@@ -1,3 +1,4 @@
+-- Outdated: re-running this undoes 20261217_security_hardening.sql; run that file after it.
 -- ============================================================
 -- TIESORA — IDEMPOTENT DATABASE SETUP
 -- Safe to run multiple times on existing database

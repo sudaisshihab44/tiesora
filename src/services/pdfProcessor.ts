@@ -244,27 +244,10 @@ export async function performVisionOCR(
   pageNumber: number
 ): Promise<VisionOCRResult> {
   try {
-    // Import Google GenAI - using dynamic import for better code splitting
-    const genAI = await import('@google/genai');
-    
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Google Gemini API key not configured');
-    }
-
-    // Note: Actual API initialization will depend on @google/genai package structure
-    // This is a placeholder - refer to package documentation for exact usage
-    
-    // Placeholder for Gemini API call
-    // In production, use the actual API according to @google/genai docs
-    const text = `[OCR placeholder for page ${pageNumber}]`;
-
-    return {
-      text: text.trim(),
-      confidence: 0.85,
-      language: 'en',
-    };
-
+    // AI keys stay server-side: vision OCR is not run in the browser.
+    // Extraction goes through the extract-family-pdf edge function.
+    void imageDataUrl;
+    throw new Error('Browser-side vision OCR is disabled; AI runs server-side only.');
   } catch (error: any) {
     console.error('Vision OCR error:', error);
     throw new Error(`OCR failed: ${error.message}`);
@@ -283,21 +266,10 @@ export async function analyzeFamilyTreeDiagram(
   pageNumber: number
 ): Promise<string> {
   try {
-    // Import Google GenAI
-    const genAI = await import('@google/genai');
-    
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Google Gemini API key not configured');
-    }
+    // AI keys stay server-side; diagram analysis is not run in the browser.
 
-    // Placeholder for actual Gemini Vision API call
-    // In production, implement according to @google/genai package documentation
-    
-    const analysis = `[Diagram analysis placeholder for page ${pageNumber}]`;
-    
-    return analysis;
-
+    void imageDataUrl;
+    throw new Error('Browser-side diagram analysis is disabled; AI runs server-side only.');
   } catch (error: any) {
     console.error('Diagram analysis error:', error);
     throw new Error(`Diagram analysis failed: ${error.message}`);

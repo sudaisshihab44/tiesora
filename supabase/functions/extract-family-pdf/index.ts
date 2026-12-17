@@ -21,14 +21,36 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+const ALLOWED_ORIGINS = [
+  'https://tiesora-alpha.vercel.app',
+  'http://localhost:3000',
+];
+
+const baseCorsHeaders = {
+  'Access-Control-Allow-Origin': ALLOWED_ORIGINS[0],
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  Vary: 'Origin',
 };
 
-const MAX_PROMPT_CHARS = 300_000;
+// Mutated per request so responses echo the caller's origin only if allowed.
+let corsHeaders: Record<string, string> = { ...baseCorsHeaders };
+
+function corsFor(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  return {
+    ...baseCorsHeaders,
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin)
+      ? origin
+      : ALLOWED_ORIGINS[0],
+  };
+}
+
+const MAX_PROMPT_CHARS = 120_000;
+const MAX_BODY_BYTES = 600_000;
+const MAX_OUTPUT_TOKENS_GEMINI = 16384;
+const MAX_OUTPUT_TOKENS_GROQ = 8000;
 
 interface RequestBody {
   familyId?: string;
@@ -62,14 +84,15 @@ async function callGroq(prompt: string, apiKey: string): Promise<string> {
         { role: 'user', content: prompt },
       ],
       temperature: 0.2,
-      max_tokens: 8000,
+      max_tokens: MAX_OUTPUT_TOKENS_GROQ,
       response_format: { type: 'json_object' },
     }),
   });
 
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 800);
-    throw new Error(`Groq ${response.status}: ${detail}`);
+    console.error(`[extract-family-pdf] Groq ${response.status}: ${detail}`);
+    throw new Error(`Groq ${response.status}`);
   }
 
   const data = await response.json();
@@ -82,15 +105,18 @@ async function callGemini(
   model: string,
 ): Promise<string> {
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 32768,
+          maxOutputTokens: MAX_OUTPUT_TOKENS_GEMINI,
           responseMimeType: 'application/json',
         },
       }),
@@ -99,7 +125,8 @@ async function callGemini(
 
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 800);
-    throw new Error(`Gemini ${response.status}: ${detail}`);
+    console.error(`[extract-family-pdf] Gemini ${response.status}: ${detail}`);
+    throw new Error(`Gemini ${response.status}`);
   }
 
   const data = await response.json();
@@ -108,6 +135,7 @@ async function callGemini(
 }
 
 serve(async (req) => {
+  corsHeaders = corsFor(req);
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -122,9 +150,27 @@ serve(async (req) => {
       return json({ error: 'Missing Authorization header' }, 401);
     }
 
-    const body = (await req.json()) as RequestBody;
-    const familyId = body.familyId?.trim();
-    const prompt = body.prompt ?? '';
+    const declaredLength = Number(req.headers.get('content-length') ?? '0');
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+      return json({ error: 'Request too large' }, 413);
+    }
+
+    let body: RequestBody;
+    try {
+      const rawBody = await req.text();
+      if (rawBody.length > MAX_BODY_BYTES) {
+        return json({ error: 'Request too large' }, 413);
+      }
+      body = JSON.parse(rawBody) as RequestBody;
+    } catch {
+      return json({ error: 'Invalid request body' }, 400);
+    }
+    if (!body || typeof body !== 'object') {
+      return json({ error: 'Invalid request body' }, 400);
+    }
+    const familyId =
+      typeof body.familyId === 'string' ? body.familyId.trim() : '';
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
 
     if (!familyId) {
       return json({ error: 'familyId is required' }, 400);
@@ -134,7 +180,7 @@ serve(async (req) => {
     }
     if (prompt.length > MAX_PROMPT_CHARS) {
       return json(
-        { error: `Prompt is too large (${prompt.length} chars).` },
+        { error: 'Prompt is too large.' },
         413,
       );
     }
@@ -162,7 +208,8 @@ serve(async (req) => {
     );
 
     if (roleError) {
-      return json({ error: `Role check failed: ${roleError.message}` }, 500);
+      console.error('[extract-family-pdf] role check failed:', roleError.message);
+      return json({ error: 'Could not verify access' }, 500);
     }
     if (role !== 'admin') {
       return json({ error: 'Admin access required for this family' }, 403);
@@ -214,7 +261,7 @@ serve(async (req) => {
       return json(
         {
           error:
-            'No AI key configured. Set GROQ_API_KEY or GEMINI_API_KEY as a Supabase Edge Function secret.',
+            'AI service is not configured.',
         },
         500,
       );
@@ -252,13 +299,14 @@ serve(async (req) => {
       }
     }
 
-    return json(
-      { error: `All AI providers failed: ${providerErrors.join(' | ')}` },
-      502,
+    console.error(
+      '[extract-family-pdf] all providers failed:',
+      providerErrors.join(' | '),
     );
+    return json({ error: 'AI provider unavailable. Please try again later.' }, 502);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('[extract-family-pdf]', message);
-    return json({ error: message }, 500);
+    return json({ error: 'Internal error' }, 500);
   }
 });

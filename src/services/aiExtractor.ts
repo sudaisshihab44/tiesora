@@ -251,7 +251,8 @@ async function callAIExtractionAPI(
     // of losing the whole batch. Do not retry a Groq payload-size error.
     const isTransientRateLimit =
       /gemini[\s\S]*?(429|503|unavailable)/i.test(message) ||
-      /groq[\s\S]*?(429|too many requests|rate limit)/i.test(message);
+      /groq[\s\S]*?(429|too many requests|rate limit)/i.test(message) ||
+      /AI provider unavailable/i.test(message);
 
     if (isTransientRateLimit && attempt < 4) {
       const waitMs = attempt * 15_000;
