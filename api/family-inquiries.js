@@ -4081,6 +4081,26 @@ function checkRateLimit(userId) {
   current.count += 1;
   return true;
 }
+async function checkSharedRateLimit(supabase, userId) {
+  try {
+    const { data, error } = await supabase.rpc("consume_ai_quota", {
+      p_bucket: "inquiries",
+      p_limit: RATE_LIMIT,
+      p_window_seconds: RATE_WINDOW_MS / 1e3
+    });
+    if (!error && typeof data === "boolean") return data;
+    console.warn(
+      "[family-inquiries] consume_ai_quota unavailable; using in-memory limit",
+      error?.code ?? "unexpected-result"
+    );
+  } catch (error) {
+    console.warn(
+      "[family-inquiries] consume_ai_quota failed; using in-memory limit",
+      error instanceof Error ? error.name : "unknown"
+    );
+  }
+  return checkRateLimit(userId);
+}
 function intOrUndefined(value, min, max) {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
   if (!Number.isFinite(parsed) || parsed < min || parsed > max) return void 0;
@@ -4389,7 +4409,7 @@ async function handler(req, res) {
     sendJson(res, 401, { error: "Your session has expired. Please sign in again." });
     return;
   }
-  if (!checkRateLimit(user.id)) {
+  if (!await checkSharedRateLimit(supabase, user.id)) {
     sendJson(res, 429, {
       error: "Too many Heritage Inquiries in a short time. Please wait a moment."
     });

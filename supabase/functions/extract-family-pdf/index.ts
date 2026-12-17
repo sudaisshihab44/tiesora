@@ -215,6 +215,20 @@ serve(async (req) => {
       return json({ error: 'Admin access required for this family' }, 403);
     }
 
+    // Shared per-user quota (20 PDF extractions per hour). Fail open on RPC error.
+    const { data: withinQuota, error: quotaError } = await userClient.rpc(
+      'consume_ai_quota',
+      { p_bucket: 'pdf-extract', p_limit: 20, p_window_seconds: 3600 },
+    );
+    if (quotaError) {
+      console.warn('[extract-family-pdf] quota check failed:', quotaError.message);
+    } else if (withinQuota === false) {
+      return json(
+        { error: 'Too many PDF extractions. Please try again later.' },
+        429,
+      );
+    }
+
     const groqKey = Deno.env.get('GROQ_API_KEY');
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
     const preferred = (Deno.env.get('AI_PROVIDER') || 'gemini').toLowerCase();

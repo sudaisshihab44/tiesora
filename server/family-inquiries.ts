@@ -210,6 +210,35 @@ function checkRateLimit(userId: string): boolean {
   return true;
 }
 
+/**
+ * Shared (cross-instance) limit via the consume_ai_quota RPC, run with the
+ * caller's JWT. Falls back to the in-memory check if the RPC is unavailable
+ * (e.g. migration not yet applied).
+ */
+async function checkSharedRateLimit(
+  supabase: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> },
+  userId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc('consume_ai_quota', {
+      p_bucket: 'inquiries',
+      p_limit: RATE_LIMIT,
+      p_window_seconds: RATE_WINDOW_MS / 1000,
+    });
+    if (!error && typeof data === 'boolean') return data;
+    console.warn(
+      '[family-inquiries] consume_ai_quota unavailable; using in-memory limit',
+      error?.code ?? 'unexpected-result',
+    );
+  } catch (error) {
+    console.warn(
+      '[family-inquiries] consume_ai_quota failed; using in-memory limit',
+      error instanceof Error ? error.name : 'unknown',
+    );
+  }
+  return checkRateLimit(userId);
+}
+
 function intOrUndefined(value: unknown, min: number, max: number): number | undefined {
   const parsed =
     typeof value === 'number'
@@ -588,7 +617,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     sendJson(res, 401, { error: 'Your session has expired. Please sign in again.' });
     return;
   }
-  if (!checkRateLimit(user.id)) {
+  if (!(await checkSharedRateLimit(supabase, user.id))) {
     sendJson(res, 429, {
       error: 'Too many Heritage Inquiries in a short time. Please wait a moment.',
     });
