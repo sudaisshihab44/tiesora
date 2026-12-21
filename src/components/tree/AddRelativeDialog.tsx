@@ -16,6 +16,9 @@ import {
   deleteFamilyPhotoAction,
 } from '../../services/dataActions';
 import { FamilyImage } from '../common/FamilyImage';
+import { PersonPicker } from '../relationships/PersonPicker';
+import { computeEffectiveGenerations } from '../../utils/generations';
+import { isAlreadyLinked } from '../../utils/relationshipLinks';
 import {
   PROFILE_PHOTO_ACCEPT,
   prepareProfilePhoto,
@@ -90,6 +93,19 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
   // Validation & feedback
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
+
+  // Members that can be linked, labelled with the generation the tree shows
+  // (stored generations can still be the import default of 1).
+  const connectablePeople = useMemo(() => {
+    if (!connectExistingMode) return [];
+    const levels = computeEffectiveGenerations(people, relationships);
+    return people
+      .filter((p) => p.id !== targetPerson?.id)
+      .map((p) => ({
+        ...p,
+        generation_level: levels.get(p.id) ?? p.generation_level,
+      }));
+  }, [connectExistingMode, people, relationships, targetPerson?.id]);
 
   // Initialize or reset form
   useEffect(() => {
@@ -299,6 +315,20 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
         if (!targetPerson) {
           setError('Target family member is required to form a relationship.');
           return;
+        }
+
+        if (relationshipType !== 'sibling') {
+          const isChild = relationshipType === 'child';
+          const already = isAlreadyLinked(
+            relationships,
+            isChild ? targetPerson.id : selectedExistingPersonId,
+            isChild ? selectedExistingPersonId : targetPerson.id,
+            isChild ? 'parent' : relationshipType,
+          );
+          if (already) {
+            setError('These two people are already linked this way.');
+            return;
+          }
         }
 
         if (
@@ -695,23 +725,13 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
               {/* Connect Existing Member Picker */}
               {connectExistingMode && (
                 <div className="pt-2 border-t border-emerald-900/10">
-                  <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                    Select an existing relative to link:
-                  </label>
-                  <select
-                    value={selectedExistingPersonId}
-                    onChange={(e) => setSelectedExistingPersonId(e.target.value)}
-                    className="w-full text-xs px-3 py-2 bg-white border border-stone-300 rounded-lg outline-none focus:border-emerald-700"
-                  >
-                    <option value="">-- Choose from existing family members --</option>
-                    {people
-                      .filter(p => p.id !== targetPerson.id)
-                      .map(p => (
-                        <option key={p.id} value={p.id}>
-                          {p.display_name} ({p.full_name}) · Gen {p.generation_level}
-                        </option>
-                      ))}
-                  </select>
+                  <PersonPicker
+                    label="Select an existing relative to link:"
+                    people={connectablePeople}
+                    selectedId={selectedExistingPersonId}
+                    onChange={setSelectedExistingPersonId}
+                    inline
+                  />
                 </div>
               )}
             </div>

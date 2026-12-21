@@ -30,6 +30,7 @@ function clearPendingInvite(): void {
 }
 import * as db from './services/db';
 import { deletePersonAction, deleteRelationshipAction } from './services/dataActions';
+import { equivalentRelationshipIds } from './utils/relationshipLinks';
 import {
   Family,
   FamilyPerson,
@@ -1057,14 +1058,20 @@ export default function App() {
           }
         } : undefined}
         onDeleteRelationship={isAdmin ? async (relId) => {
+          let failure: string | null = null;
           try {
-            await deleteRelationshipAction(relId);
-            await refreshAll();
+            // A couple can be stored in both directions; remove every record.
+            for (const id of equivalentRelationshipIds(relationships, relId)) {
+              await deleteRelationshipAction(id);
+            }
           } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            failure = error instanceof Error ? error.message : String(error);
             console.error('[App] Failed to delete relationship:', error);
-            setDataError(message);
           }
+          // Refresh even after a failure (some records may be gone), and show
+          // the error last because refreshAll clears it.
+          await refreshAll();
+          if (failure) setDataError(failure);
         } : undefined}
       />
 

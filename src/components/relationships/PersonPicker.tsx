@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import type { FamilyPerson } from '../../types';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { searchMembers } from '../../utils/personSearch';
 
 interface PersonPickerProps {
   label: string;
@@ -9,6 +10,8 @@ interface PersonPickerProps {
   selectedId: string;
   onChange: (id: string) => void;
   accent?: 'emerald' | 'amber';
+  /** Show the search box right away, in the page flow (for use in dialogs). */
+  inline?: boolean;
 }
 
 const MAX_SUGGESTIONS = 30;
@@ -19,8 +22,9 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({
   selectedId,
   onChange,
   accent = 'emerald',
+  inline = false,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(inline && !selectedId);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -38,21 +42,13 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({
 
   const selected = people.find((person) => person.id === selectedId);
 
-  const filteredPeople = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return sortedPeople.slice(0, MAX_SUGGESTIONS);
-    return sortedPeople
-      .filter((person) => {
-        return (
-          person.display_name.toLowerCase().includes(term) ||
-          person.full_name.toLowerCase().includes(term) ||
-          (person.branch ?? '').toLowerCase().includes(term)
-        );
-      })
-      .slice(0, MAX_SUGGESTIONS);
-  }, [query, sortedPeople]);
+  const filteredPeople = useMemo(
+    () => searchMembers(sortedPeople, query).slice(0, MAX_SUGGESTIONS),
+    [query, sortedPeople],
+  );
 
   useEffect(() => {
+    if (inline) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) {
         setOpen(false);
@@ -60,7 +56,7 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, []);
+  }, [inline]);
 
   useEffect(() => {
     if (!open) return;
@@ -178,7 +174,11 @@ export const PersonPicker: React.FC<PersonPickerProps> = ({
       </div>
 
       {open && (
-        <div className="absolute z-40 left-0 right-0 mt-2 bg-white border border-stone-200 rounded-xl shadow-xl overflow-hidden">
+        <div
+          className={`mt-2 bg-white border border-stone-200 rounded-xl overflow-hidden ${
+            inline ? '' : 'absolute z-40 left-0 right-0 shadow-xl'
+          }`}
+        >
           <div className="p-2 border-b border-stone-100">
             <div className="flex items-center gap-2 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg focus-within:border-emerald-700 focus-within:bg-white transition-all">
               <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
