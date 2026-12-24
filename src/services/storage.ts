@@ -70,6 +70,7 @@ class TiesoraStorage {
   }
 
   public resetToSampleData() {
+    sessionStorage.removeItem(STORAGE_KEYS.CURRENT_FAMILY_ID);
     localStorage.removeItem(STORAGE_KEYS.FAMILIES);
     localStorage.removeItem(STORAGE_KEYS.CURRENT_FAMILY_ID);
     localStorage.removeItem(STORAGE_KEYS.PEOPLE);
@@ -143,10 +144,13 @@ class TiesoraStorage {
     return user;
   }
 
-  /** Drops the signed-in person's details. Only used with a real account. */
+  /**
+   * Drops the signed-in person's details. Only used with a real account.
+   * The id of the open family stays, so signing back in returns to it. It is a
+   * random id, and it is ignored for anyone who is not a member.
+   */
   public forgetSignedInUser() {
     localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-    localStorage.removeItem(STORAGE_KEYS.CURRENT_FAMILY_ID);
   }
 
   // --- Family ---
@@ -159,11 +163,17 @@ class TiesoraStorage {
     }
   }
 
+  /**
+   * Each browser tab keeps its own open family, or switching in one tab would
+   * also switch the others. A new tab starts with the family opened last.
+   */
   public getCurrentFamilyId(): string {
-    return localStorage.getItem(STORAGE_KEYS.CURRENT_FAMILY_ID) || SAMPLE_FAMILY.id;
+    return sessionStorage.getItem(STORAGE_KEYS.CURRENT_FAMILY_ID)
+      || localStorage.getItem(STORAGE_KEYS.CURRENT_FAMILY_ID) || SAMPLE_FAMILY.id;
   }
 
   public setCurrentFamilyId(id: string) {
+    sessionStorage.setItem(STORAGE_KEYS.CURRENT_FAMILY_ID, id);
     localStorage.setItem(STORAGE_KEYS.CURRENT_FAMILY_ID, id);
     this.notify();
   }

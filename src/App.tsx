@@ -142,6 +142,8 @@ export default function App() {
   // A failed edit. Kept apart from dataError, which every refresh clears.
   const [actionError, setActionError] = useState<string | null>(null);
   const refreshSeqRef = useRef(0);
+  // The family on screen, to explain it when access to it is taken away.
+  const shownFamilyRef = useRef<Family | null>(null);
 
   const applyDemoSnapshot = useCallback(() => {
     const snapshot = getDemoSandbox();
@@ -166,6 +168,7 @@ export default function App() {
   // to sign in on this tab cannot see it.
   const forgetFamilyData = useCallback(() => {
     refreshSeqRef.current += 1; // a load still in flight must not refill this
+    shownFamilyRef.current = null;
     setFamilies([]);
     setCurrentFamily(storage.getCurrentFamily());
     setPeople([]);
@@ -285,6 +288,14 @@ export default function App() {
 
       // A stale Supabase load must never overwrite the demo sandbox.
       if (isStale()) return;
+
+      const previous = shownFamilyRef.current;
+      if (previous && !fams.some((f) => f.id === previous.id)) {
+        setActionError(
+          `You no longer have access to "${previous.name}". Now showing "${active.name}".`,
+        );
+      }
+      shownFamilyRef.current = active;
 
       setFamilies(fams);
       setCurrentFamily(active);
