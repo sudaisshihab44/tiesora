@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { signIn, sendPasswordReset, getRoleFromDB } from '../../services/auth';
 import { isSupabaseConfigured } from '../../services/supabase';
 import { storage } from '../../services/storage';
+import { setRememberMe } from '../../services/rememberMe';
 import { UserProfile, Role } from '../../types';
 import { TiesoraLogo } from '../common/TiesoraLogo';
 import { GoogleAuthButton } from './GoogleAuthButton';
@@ -45,6 +46,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw]     = useState(false);
+  const [remember, setRemember] = useState(true);
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
@@ -93,6 +95,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
     setLoading(true);
     try {
       // Step 1 — authenticate
+      setRememberMe(remember);
       const result = await signIn(email.trim(), password);
       if (!result.ok) { setError(result.error); return; }
 
@@ -480,6 +483,24 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                     </div>
                   </div>
 
+                  <label className="flex items-start gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={e => setRemember(e.target.checked)}
+                      disabled={loading}
+                      className="mt-0.5 w-4 h-4 accent-emerald-800"
+                    />
+                    <span className="text-xs text-stone-700">
+                      <span className="font-semibold">Remember me</span>
+                      <span className="block text-[11px] text-stone-500">
+                        {remember
+                          ? 'Stay signed in on this device. Untick on a shared computer.'
+                          : 'You will be signed out when you close the browser.'}
+                      </span>
+                    </span>
+                  </label>
+
                   <button
                     type="submit"
                     disabled={loading}
@@ -496,7 +517,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
                   <span className="text-[10px] uppercase tracking-wider text-stone-400 font-semibold">or</span>
                   <div className="h-px flex-1 bg-stone-200" />
                 </div>
-                <GoogleAuthButton disabled={loading} />
+                <GoogleAuthButton disabled={loading} remember={remember} />
 
                 </div>
               ) : (

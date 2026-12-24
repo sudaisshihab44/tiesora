@@ -8,6 +8,7 @@ import { runGenerationsTestSuite } from './generations.test';
 import { runRelationshipLinksTestSuite } from './relationshipLinks.test';
 import { runBirthdayTests } from '../components/common/birthdays.test';
 import { runImportDuplicatesTestSuite } from '../services/importDuplicates.test';
+import { runRememberMeTests } from '../services/rememberMe.test';
 
 interface SuiteResult {
   total: number;
@@ -67,9 +68,11 @@ printSuite('Import Duplicates', duplicates);
 // Uses assert, so a failure throws and ends the run with a non-zero exit code.
 runBirthdayTests();
 console.log('\n--- Upcoming Birthdays ---\n✅ PASS');
+runRememberMeTests();
+console.log('\n--- Remember Me ---\n✅ PASS');
 
-const total = 1 + duplicates.total + links.total + generations.total + relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
-const passed = 1 + duplicates.passed + links.passed + generations.passed + relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
+const total = 2 + duplicates.total + links.total + generations.total + relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
+const passed = 2 + duplicates.passed + links.passed + generations.passed + relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
 const failed = duplicates.failed + links.failed + generations.failed + relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
 
 console.log('\n=========================================');

@@ -24,6 +24,8 @@ the app uses that verified role everywhere.
 - If email confirmation is enabled, sign-up routes to a verification screen
   until the user confirms.
 - Password recovery links route to the reset-password screen.
+- **Remember me** (ticked by default) keeps the sign-in on the device. Unticked,
+  it ends when the browser is closed (`src/services/rememberMe.ts`).
 - Signing out clears the Supabase session and returns to the landing page.
 - The public demo is separate: signing out inside the demo exits the sandbox
   without ending a real session.

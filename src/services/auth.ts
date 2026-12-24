@@ -10,6 +10,7 @@
  *   → Any email/password "works" — same as before.
  */
 
+import { AUTH_STORAGE_KEY, clearRememberChoice } from './rememberMe';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { storage } from './storage';
@@ -148,7 +149,7 @@ export async function signOut(): Promise<void> {
     // reload would sign this person back in.
     if (error) {
       console.warn('[auth] sign-out failed, removing the local session:', error.message);
-      localStorage.removeItem('tiesora_auth_v1');
+      localStorage.removeItem(AUTH_STORAGE_KEY);
     }
     forgetSignedInData();
   }
@@ -158,6 +159,7 @@ export async function signOut(): Promise<void> {
 /** Removes the signed-out person's details and chat history from this browser. */
 function forgetSignedInData(): void {
   storage.forgetSignedInUser();
+  clearRememberChoice();
   try {
     for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
       const key = sessionStorage.key(i);

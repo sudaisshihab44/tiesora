@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { AUTH_STORAGE_KEY, endSignInFromClosedBrowser } from './rememberMe';
 
 // ─── Environment detection ────────────────────────────────────────────────────
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -25,12 +26,13 @@ export function getSupabase(): SupabaseClient {
     );
   }
   if (!_supabase) {
+    endSignInFromClosedBrowser();
     _supabase = createClient(supabaseUrl!, supabaseAnonKey!, {
       auth: {
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: true,
-        storageKey: 'tiesora_auth_v1',
+        storageKey: AUTH_STORAGE_KEY,
       },
     });
   }

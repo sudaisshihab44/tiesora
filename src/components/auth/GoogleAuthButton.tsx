@@ -2,10 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { isSupabaseConfigured } from '../../services/supabase';
 import { signInWithGoogle } from '../../services/auth';
+import { setRememberMe } from '../../services/rememberMe';
 
 interface GoogleAuthButtonProps {
   disabled?: boolean;
   label?: string;
+  /** Stay signed in after the browser is closed. */
+  remember?: boolean;
 }
 
 /**
@@ -15,6 +18,7 @@ interface GoogleAuthButtonProps {
 export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
   disabled = false,
   label = 'Continue with Google',
+  remember = true,
 }) => {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -49,6 +53,7 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
     setError(null);
     setLoading(true);
     try {
+      setRememberMe(remember);
       const result = await signInWithGoogle();
       if (!result.ok) {
         setError(result.error ?? 'Google sign-in could not start.');
