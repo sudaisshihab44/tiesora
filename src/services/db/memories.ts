@@ -1,5 +1,5 @@
 import type { Memory } from '../../types';
-import { db, defined, execute, queryMany, queryOne } from './core';
+import { db, defined, execute, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
 import { mapMemory, toDbDate } from './mappers';
@@ -13,12 +13,15 @@ export type NewMemory = Omit<
 export type MemoryUpdates = Partial<Omit<NewMemory, 'family_id'>>;
 
 export async function listMemories(familyId: string): Promise<Memory[]> {
-  const rows = await queryMany<MemoryRow>(
-    db()
-      .from('memories')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('created_at', { ascending: false }),
+  const rows = await queryAll<MemoryRow>(
+    (from, to) =>
+      db()
+        .from('memories')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load memories',
   );
   return rows.map(mapMemory);

@@ -1,5 +1,5 @@
 import type { FamilyEvent } from '../../types';
-import { DbError, db, defined, execute, queryMany, queryOne } from './core';
+import { DbError, db, defined, execute, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapEvent, toDbDate } from './mappers';
 import type { EventRow } from './rows';
@@ -12,12 +12,15 @@ export type NewEvent = Omit<
 export type EventUpdates = Partial<Omit<NewEvent, 'family_id'>>;
 
 export async function listEvents(familyId: string): Promise<FamilyEvent[]> {
-  const rows = await queryMany<EventRow>(
-    db()
-      .from('events')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('event_date', { ascending: true }),
+  const rows = await queryAll<EventRow>(
+    (from, to) =>
+      db()
+        .from('events')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('event_date', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load events',
   );
   return rows.map(mapEvent);

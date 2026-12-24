@@ -136,6 +136,9 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataLoaded,  setDataLoaded]  = useState(false);
   const [dataError,   setDataError]   = useState<string | null>(null);
+  // A failed edit. Kept apart from dataError, which every refresh clears.
+  const [actionError, setActionError] = useState<string | null>(null);
+  const refreshSeqRef = useRef(0);
 
   const applyDemoSnapshot = useCallback(() => {
     const snapshot = getDemoSandbox();
@@ -192,12 +195,17 @@ export default function App() {
       return;
     }
 
+    // Several refreshes can overlap (an edit plus its realtime echo). Only the
+    // newest may update the screen, or an older one could bring back old data.
+    const seq = ++refreshSeqRef.current;
+    const isStale = () => demoSandboxRef.current || seq !== refreshSeqRef.current;
+
     setDataLoading(true);
     setDataError(null);
 
     try {
       const fams = await db.listFamilies();
-      if (demoSandboxRef.current) return;
+      if (isStale()) return;
       const storedId = storage.getCurrentFamilyId();
       const active = fams.find((f) => f.id === storedId) ?? fams[0];
 
@@ -243,7 +251,7 @@ export default function App() {
       ]);
 
       // A stale Supabase load must never overwrite the demo sandbox.
-      if (demoSandboxRef.current) return;
+      if (isStale()) return;
 
       setFamilies(fams);
       setCurrentFamily(active);
@@ -262,12 +270,12 @@ export default function App() {
       setVerifiedFamilyId(active.id);
       setDataLoaded(true);
     } catch (error) {
-      if (demoSandboxRef.current) return;
+      if (isStale()) return;
       const message = error instanceof Error ? error.message : String(error);
       console.error('[App] Failed to load Supabase data:', error);
       setDataError(message);
     } finally {
-      if (!demoSandboxRef.current) setDataLoading(false);
+      if (!isStale()) setDataLoading(false);
     }
   }, [applyDemoSnapshot]);
 
@@ -847,6 +855,20 @@ export default function App() {
           </button>
         </div>
       )}
+      {actionError && (
+        <div
+          role="alert"
+          className="fixed top-3 inset-x-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-lg z-[60] bg-rose-50 border border-rose-200 rounded-xl shadow-lg px-4 py-3 text-xs text-rose-900 flex items-start justify-between gap-4"
+        >
+          <span>{actionError}</span>
+          <button
+            onClick={() => setActionError(null)}
+            className="font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {dataError && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-4">
           <span className="truncate">
@@ -1047,31 +1069,29 @@ export default function App() {
         onAddRelative={isAdmin ? (p) => setAddRelativeState({ isOpen: true, targetPerson: p }) : undefined}
         onExploreRelationship={handleExploreRelationship}
         onDeletePerson={isAdmin ? async (id) => {
+          setActionError(null);
           try {
             await deletePersonAction(id);
-            await refreshAll();
             setSelectedPerson(null);
           } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
             console.error('[App] Failed to delete person:', error);
-            setDataError(message);
+            setActionError(error instanceof Error ? error.message : String(error));
           }
+          await refreshAll();
         } : undefined}
         onDeleteRelationship={isAdmin ? async (relId) => {
-          let failure: string | null = null;
+          setActionError(null);
           try {
             // A couple can be stored in both directions; remove every record.
             for (const id of equivalentRelationshipIds(relationships, relId)) {
               await deleteRelationshipAction(id);
             }
           } catch (error) {
-            failure = error instanceof Error ? error.message : String(error);
             console.error('[App] Failed to delete relationship:', error);
+            setActionError(error instanceof Error ? error.message : String(error));
           }
-          // Refresh even after a failure (some records may be gone), and show
-          // the error last because refreshAll clears it.
+          // Refresh even after a failure: some records may already be gone.
           await refreshAll();
-          if (failure) setDataError(failure);
         } : undefined}
       />
 

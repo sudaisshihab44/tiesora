@@ -71,6 +71,41 @@ export async function queryMany<T>(
   return data ?? [];
 }
 
+export const PAGE_SIZE = 1000;
+
+/**
+ * Loads every row of a list. The API returns at most 1,000 rows per request
+ * and drops the rest without an error, so larger lists are read in pages.
+ * `page` must request an exact count and use a stable order (end with `id`).
+ */
+export async function queryAll<T extends { id: string }>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: ErrorLike | null; count: number | null }>,
+  context: string,
+): Promise<T[]> {
+  // Keyed by id: a row can appear on two pages if someone edits meanwhile.
+  const rows = new Map<string, T>();
+  let offset = 0;
+  for (;;) {
+    const { data, error, count } = await page(offset, offset + PAGE_SIZE - 1);
+    if (error) throw new DbError(context, error);
+    const batch = data ?? [];
+    for (const row of batch) rows.set(row.id, row);
+    offset += batch.length;
+    if (batch.length === 0 || offset >= (count ?? 0)) return [...rows.values()];
+  }
+}
+
+/** Deletes rows and reports whether any row was really removed. */
+export async function deleteReturning(
+  promise: ThenableResult<{ id: string }[] | null>,
+  context: string,
+): Promise<boolean> {
+  return (await queryMany(promise, context)).length > 0;
+}
+
 /** Awaits a query where only success/failure matters (insert/delete). */
 export async function execute(
   promise: ThenableResult<unknown>,

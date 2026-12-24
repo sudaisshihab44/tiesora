@@ -1,4 +1,4 @@
-import { equivalentRelationshipIds, isAlreadyLinked } from './relationshipLinks';
+import { equivalentRelationshipIds, isAlreadyLinked, linkProblem } from './relationshipLinks';
 import { searchMembers } from './personSearch';
 import type { FamilyPerson, Relationship } from '../types';
 
@@ -76,6 +76,25 @@ export function runRelationshipLinksTestSuite(): {
   check('exact name first, then starts-with, then contains', ids('khan'), ['3', '1', '2']);
   check('extra spaces are ignored', ids('khaleel khan'), ['2']);
   check('search by generation', ids('gen 6'), ['1']);
+
+  // Zulfikar's family: the son is linked to his father only.
+  const family = [
+    link('f1', 'zulfikar', 'wife', 'spouse'),
+    link('f2', 'zulfikar', 'son', 'parent'),
+    link('f3', 'grandfather', 'zulfikar', 'parent'),
+  ];
+  const problem = (s: string, t: string, type: Relationship['relationship_type']) =>
+    linkProblem(family, s, t, type, (id) => id);
+  const blocked = (s: string, t: string, type: Relationship['relationship_type']) =>
+    problem(s, t, type) !== null;
+  check('son can be linked to his father\'s wife', problem('wife', 'son', 'parent'), null);
+  check('mother as child of her son is refused', blocked('son', 'wife', 'parent'), true);
+  check('father as child of his son is refused', blocked('son', 'zulfikar', 'parent'), true);
+  check('grandfather as child of grandson is refused', blocked('son', 'grandfather', 'parent'), true);
+  check('father and son cannot be spouses', blocked('zulfikar', 'son', 'spouse'), true);
+  check('spouses cannot be parent and child', blocked('wife', 'zulfikar', 'parent'), true);
+  check('same parent with another type is refused', blocked('zulfikar', 'son', 'step_parent'), true);
+  check('second wife is allowed', problem('zulfikar', 'wife2', 'spouse'), null);
 
   const passed = results.filter((r) => r.passed).length;
   return { total: results.length, passed, failed: results.length - passed, results };

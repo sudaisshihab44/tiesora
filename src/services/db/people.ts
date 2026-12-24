@@ -1,5 +1,5 @@
 import type { FamilyPerson } from '../../types';
-import { db, execute, queryMany, queryOne } from './core';
+import { DbError, db, deleteReturning, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
 import { mapPerson, toDbDate, toPersonUpdateRow } from './mappers';
@@ -17,13 +17,16 @@ export type PersonUpdates = Partial<
 };
 
 export async function listPeople(familyId: string): Promise<FamilyPerson[]> {
-  const rows = await queryMany<PersonRow>(
-    db()
-      .from('family_people')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('generation_level', { ascending: true })
-      .order('created_at', { ascending: true }),
+  const rows = await queryAll<PersonRow>(
+    (from, to) =>
+      db()
+        .from('family_people')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('generation_level', { ascending: true })
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load people',
   );
   return rows.map(mapPerson);
@@ -112,12 +115,36 @@ export async function updatePerson(
 }
 
 export async function deletePerson(personId: string): Promise<void> {
-  const person = await getPerson(personId);
+  const { data, error } = await db()
+    .from('family_people')
+    .select('*')
+    .eq('id', personId)
+    .maybeSingle<PersonRow>();
+  if (error) throw new DbError('load person', error);
+  // Already gone (double click, or removed by another admin): nothing to do.
+  if (!data) return;
+  const person = mapPerson(data);
 
-  await execute(
-    db().from('family_people').delete().eq('id', personId),
-    'delete person',
-  );
+  let removed: boolean;
+  try {
+    removed = await deleteReturning(
+      db().from('family_people').delete().eq('id', personId).select('id'),
+      'delete person',
+    );
+  } catch (cause) {
+    if (cause instanceof DbError && cause.code === '23503') {
+      throw new DbError(
+        `${person.display_name} could not be deleted because a saved PDF import still refers to them`,
+      );
+    }
+    throw cause;
+  }
+  // Row-level security blocks a delete silently, without raising an error.
+  if (!removed) {
+    throw new DbError(
+      `${person.display_name} was not deleted. Only admins of this family can delete members`,
+    );
+  }
 
   if (person.avatar_path) {
     try {

@@ -1,5 +1,5 @@
 import type { Relationship, RelationshipType } from '../../types';
-import { db, defined, execute, queryMany, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import {
   mapRelationship,
@@ -20,12 +20,15 @@ const relationshipLabel = (type: string) => type.replace(/_/g, ' ');
 export async function listRelationships(
   familyId: string,
 ): Promise<Relationship[]> {
-  const rows = await queryMany<RelationshipRow>(
-    db()
-      .from('relationships')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('created_at', { ascending: true }),
+  const rows = await queryAll<RelationshipRow>(
+    (from, to) =>
+      db()
+        .from('relationships')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load relationships',
   );
   return rows.map(mapRelationship);
@@ -149,19 +152,35 @@ export async function updateRelationship(
 export async function deleteRelationship(
   relationshipId: string,
 ): Promise<void> {
-  const current = await queryOne<RelationshipRow>(
-    db()
-      .from('relationships')
-      .select('*')
-      .eq('id', relationshipId)
-      .single(),
-    'load relationship',
-  );
+  const { data: current, error } = await db()
+    .from('relationships')
+    .select('*')
+    .eq('id', relationshipId)
+    .maybeSingle<RelationshipRow>();
+  if (error) throw new DbError('load relationship', error);
+  // Already gone (double click, or removed by another admin): nothing to do.
+  if (!current) return;
 
-  await execute(
-    db().from('relationships').delete().eq('id', relationshipId),
-    'delete relationship',
-  );
+  let removed: boolean;
+  try {
+    removed = await deleteReturning(
+      db().from('relationships').delete().eq('id', relationshipId).select('id'),
+      'delete relationship',
+    );
+  } catch (cause) {
+    if (cause instanceof DbError && cause.code === '23503') {
+      throw new DbError(
+        'This link could not be removed because a saved PDF import still refers to it',
+      );
+    }
+    throw cause;
+  }
+  // Row-level security blocks a delete silently, without raising an error.
+  if (!removed) {
+    throw new DbError(
+      'The link was not removed. Only admins of this family can remove links',
+    );
+  }
 
   await recordAudit({
     family_id: current.family_id,

@@ -14,11 +14,12 @@ import {
   updatePersonAction,
   uploadProfilePhotoAction,
   deleteFamilyPhotoAction,
+  deletePersonAction,
 } from '../../services/dataActions';
 import { FamilyImage } from '../common/FamilyImage';
 import { PersonPicker } from '../relationships/PersonPicker';
 import { computeEffectiveGenerations } from '../../utils/generations';
-import { isAlreadyLinked } from '../../utils/relationshipLinks';
+import { linkProblem } from '../../utils/relationshipLinks';
 import {
   PROFILE_PHOTO_ACCEPT,
   prepareProfilePhoto,
@@ -241,6 +242,9 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
 
     setSaving(true);
     let pendingUploadedPath: string | undefined;
+    // People added by this save. Removed again if a later step fails, so a
+    // retry does not leave unlinked copies behind.
+    const createdPersonIds: string[] = [];
 
     try {
       if (isEditing && editPerson) {
@@ -317,18 +321,54 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
           return;
         }
 
+        const nameOf = (id: string) =>
+          people.find((p) => p.id === id)?.display_name ?? 'This person';
+        const isChild = relationshipType === 'child';
+        // A sibling is linked through each of the target's parents.
+        const siblingParentLinks =
+          relationshipType === 'sibling'
+            ? relationships.filter(
+                (r) =>
+                  r.target_person_id === targetPerson.id &&
+                  ['parent', 'adoptive_parent', 'step_parent'].includes(
+                    r.relationship_type,
+                  ),
+              )
+            : [];
+        const newParentLinks = siblingParentLinks.filter(
+          (r) =>
+            !relationships.some(
+              (existing) =>
+                existing.source_person_id === r.source_person_id &&
+                existing.target_person_id === selectedExistingPersonId &&
+                existing.relationship_type === r.relationship_type,
+            ),
+        );
+        let problem: string | null = null;
         if (relationshipType !== 'sibling') {
-          const isChild = relationshipType === 'child';
-          const already = isAlreadyLinked(
+          problem = linkProblem(
             relationships,
             isChild ? targetPerson.id : selectedExistingPersonId,
             isChild ? selectedExistingPersonId : targetPerson.id,
             isChild ? 'parent' : relationshipType,
+            nameOf,
           );
-          if (already) {
-            setError('These two people are already linked this way.');
-            return;
+        } else if (siblingParentLinks.length > 0 && newParentLinks.length === 0) {
+          problem = 'These two people are already siblings.';
+        } else {
+          for (const r of newParentLinks) {
+            problem ??= linkProblem(
+              relationships,
+              r.source_person_id,
+              selectedExistingPersonId,
+              r.relationship_type,
+              nameOf,
+            );
           }
+        }
+        if (problem) {
+          setError(problem);
+          return;
         }
 
         if (
@@ -360,16 +400,8 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
             currentUser,
           );
         } else if (relationshipType === 'sibling') {
-          const parentRels = relationships.filter(
-            (r) =>
-              r.target_person_id === targetPerson.id &&
-              ['parent', 'adoptive_parent', 'step_parent'].includes(
-                r.relationship_type,
-              ),
-          );
-
-          if (parentRels.length > 0) {
-            for (const pr of parentRels) {
+          if (newParentLinks.length > 0) {
+            for (const pr of newParentLinks) {
               await createRelationshipAction(
                 {
                   family_id: familyId,
@@ -399,6 +431,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
               },
               currentUser,
             );
+            createdPersonIds.push(sharedParent.id);
 
             await createRelationshipAction(
               {
@@ -436,10 +469,8 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
           );
         }
 
-        const connectedPerson = people.find(
-          (p) => p.id === selectedExistingPersonId,
-        );
-        if (connectedPerson) onSaved(connectedPerson);
+        // Stay on the card being edited so the new link is visible there.
+        onSaved(targetPerson);
         onClose();
         return;
       }
@@ -509,6 +540,8 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
         },
         currentUser,
       );
+
+      createdPersonIds.push(newPerson.id);
 
       // Create relationship if targetPerson exists
       if (targetPerson) {
@@ -580,6 +613,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
               },
               currentUser,
             );
+            createdPersonIds.push(sharedParent.id);
 
             await createRelationshipAction(
               {
@@ -622,6 +656,13 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
       pendingUploadedPath = undefined;
       onClose();
     } catch (err) {
+      for (const id of createdPersonIds.reverse()) {
+        try {
+          await deletePersonAction(id);
+        } catch (cleanupError) {
+          console.warn('[AddRelativeDialog] could not undo a new member:', cleanupError);
+        }
+      }
       if (pendingUploadedPath) {
         void deleteFamilyPhotoAction(pendingUploadedPath).catch((cleanupError) => {
           console.warn('[AddRelativeDialog] uploaded photo cleanup failed:', cleanupError);

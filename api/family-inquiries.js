@@ -4428,11 +4428,20 @@ async function handler(req, res) {
     });
     return;
   }
+  const loadAll = async (table) => {
+    const rows = [];
+    for (; ; ) {
+      const { data, error, count } = await supabase.from(table).select("*", { count: "exact" }).eq("family_id", familyId).order("id", { ascending: true }).range(rows.length, rows.length + 999);
+      if (error) return { data: null, error };
+      rows.push(...data ?? []);
+      if (!data?.length || rows.length >= (count ?? 0)) return { data: rows, error: null };
+    }
+  };
   const [peopleResult, relationshipResult, memoryResult, eventResult, profileResult] = await Promise.all([
-    supabase.from("family_people").select("*").eq("family_id", familyId).limit(5e3),
-    supabase.from("relationships").select("*").eq("family_id", familyId).limit(1e4),
-    supabase.from("memories").select("*").eq("family_id", familyId).limit(3e3),
-    supabase.from("events").select("*").eq("family_id", familyId).limit(3e3),
+    loadAll("family_people"),
+    loadAll("relationships"),
+    loadAll("memories"),
+    loadAll("events"),
     supabase.from("profiles").select("display_name,email").eq("id", user.id).maybeSingle()
   ]);
   if (peopleResult.error || relationshipResult.error) {
