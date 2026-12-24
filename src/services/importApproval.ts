@@ -6,9 +6,9 @@
 import { DbError, db, queryAll, queryMany } from './db/core';
 import {
   decisionKey,
-  linksLostBySkipping,
+  linksToSkippedPeople,
   reviewDuplicates,
-  type LostLink,
+  type SkippedLink,
   type MemberReview,
   type StagedLink,
   type StagedPerson,
@@ -108,7 +108,8 @@ export async function undoSkip(memberId: string): Promise<void> {
 export interface ApprovalSummary {
   /** Name-only matches that will be added as new people unless the admin goes back. */
   possible: MemberReview[];
-  lost: LostLink[];
+  /** New links to people who are already in the tree. */
+  skippedLinks: SkippedLink[];
   /** The tree refuses these, so they would be left out of the import. */
   impossibleDates: string[];
 }
@@ -141,7 +142,7 @@ export async function approveImport(
           m => m.strength === 'possible' && !addAsNew.has(decisionKey(r.memberId, m.personId)),
         ),
     ),
-    lost: linksLostBySkipping(members, links, tree),
+    skippedLinks: linksToSkippedPeople(members, links, tree),
     impossibleDates: members
       .filter(
         m =>

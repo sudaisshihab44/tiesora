@@ -27,8 +27,7 @@ interface ImportResult {
  * 
  * Flow:
  * 1. Verify the job is 'approved'. Only approveImport() sets that, after the
- *    check against people already in the tree (the database function itself
- *    also accepts 'processed', which has not been checked).
+ *    check against people already in the tree.
  * 2. Call PostgreSQL function import_approved_family_data
  * 3. Handle results and return detailed import information
  */

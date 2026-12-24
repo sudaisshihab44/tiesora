@@ -1,6 +1,6 @@
 import {
   decisionKey,
-  linksLostBySkipping,
+  linksToSkippedPeople,
   reviewDuplicates,
   sameName,
   type StagedLink,
@@ -193,23 +193,23 @@ export function runImportDuplicatesTestSuite() {
     ]),
   );
 
-  // Links that the database function will drop
+  // Links that will be attached to people already in the tree
   const skippedFather = [
     staged('f', 'Yusuf', { verification_status: 'duplicate', potential_duplicate_of: '2' }),
     staged('s', 'Salma'),
   ];
   check(
-    'A new child of a skipped parent is reported as a lost link',
+    'A new child of a skipped parent is listed as a new link',
     'Yusuf (already in tree) parent Salma',
-    linksLostBySkipping(skippedFather, sonLink, existing)
+    linksToSkippedPeople(skippedFather, sonLink, existing)
       .map(l => `${l.from} ${l.type} ${l.to}`)
       .join(';'),
   );
   check(
-    'A link that already exists between two skipped people is not lost',
+    'A link that already exists between two skipped people is not listed',
     '0',
     String(
-      linksLostBySkipping(
+      linksToSkippedPeople(
         [
           skippedFather[0],
           staged('s', 'Ahmed', { verification_status: 'duplicate', potential_duplicate_of: '1' }),

@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { ImportReviewDashboard } from '../import/ImportReviewDashboard';
 import { executeImportTransaction, summariseImportNotes } from '../../services/importTransaction';
-import type { LostLink } from '../../services/importDuplicates';
 
 interface ImportFamilyTreeModalProps {
   familyId: string;
@@ -41,7 +40,6 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
     people: number;
     relationships: number;
     notes: string[];
-    lost: LostLink[];
   } | null>(null);
   // Kept here: the review screen is replaced while the import runs.
   const [addAsNew, setAddAsNew] = useState<ReadonlySet<string>>(new Set<string>());
@@ -310,7 +308,7 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
   };
 
   // Handle approval and import
-  const handleApproveImport = async (lost: LostLink[]) => {
+  const handleApproveImport = async () => {
     if (!jobId) return;
 
     setImportError(null);
@@ -322,13 +320,12 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
     if (!result.committed) {
       setImportError(result.errors.join('; ') || 'Failed to import family data.');
       setCurrentStep('review');
-    } else if (result.errors.length > 0 || lost.length > 0) {
+    } else if (result.errors.length > 0) {
       // Saved, with some rows left out. Never offer to approve it again.
       setImportResult({
         people: result.importedPeople,
         relationships: result.importedRelationships,
         notes: result.errors,
-        lost,
       });
       setCurrentStep('done');
     } else {
@@ -375,20 +372,6 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
           <p className="text-gray-700 mb-3">
             Added {importResult.people} people and {importResult.relationships} relationships.
           </p>
-          {importResult.lost.length > 0 && (
-            <div className="mb-3 text-sm text-red-800">
-              <p className="font-semibold">
-                Add these links by hand on the tree. Note them now: this list is not kept.
-              </p>
-              <ul className="list-disc list-inside max-h-48 overflow-auto">
-                {importResult.lost.map(link => (
-                  <li key={link.id}>
-                    {link.from}: {link.type} of {link.to}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
           {importResult.notes.length > 0 && (
             <>
               <p className="text-sm text-gray-700">Rows not imported: {importResult.notes.length}</p>

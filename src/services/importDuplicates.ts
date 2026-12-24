@@ -64,7 +64,7 @@ export interface MemberReview {
   needsDecision: boolean;
 }
 
-export interface LostLink {
+export interface SkippedLink {
   id: string;
   from: string;
   to: string;
@@ -327,14 +327,14 @@ const linkId = (type: string, a: string, b: string) => {
 };
 
 /**
- * Links the database function will not create because one end (or both) was
- * skipped as already in the tree. It only links people it inserted itself.
+ * New links to people skipped as already in the tree. The database function
+ * attaches them to the existing person, so the admin sees them beforehand.
  */
-export function linksLostBySkipping(
+export function linksToSkippedPeople(
   members: StagedPerson[],
   links: StagedLink[],
   tree: TreeData,
-): LostLink[] {
+): SkippedLink[] {
   const byId = new Map(tree.people.map(p => [p.id, p]));
   const staged = new Map(members.map(m => [m.id, m]));
   const existing = new Set(
@@ -354,7 +354,7 @@ export function linksLostBySkipping(
     return coming ? { id: member.id, name: member.full_name, skipped: false } : null;
   };
 
-  const lost: LostLink[] = [];
+  const found: SkippedLink[] = [];
   const listed = new Set<string>();
   for (const link of links) {
     if (link.relationship_type === 'sibling') continue; // never stored
@@ -374,7 +374,7 @@ export function linksLostBySkipping(
     // Already in the tree, or already on this list.
     if ((source.skipped && target.skipped && existing.has(id)) || listed.has(id)) continue;
     listed.add(id);
-    lost.push({ id: link.id, from: source.name, to: target.name, type: type.replace(/_/g, ' ') });
+    found.push({ id: link.id, from: source.name, to: target.name, type: type.replace(/_/g, ' ') });
   }
-  return lost;
+  return found;
 }

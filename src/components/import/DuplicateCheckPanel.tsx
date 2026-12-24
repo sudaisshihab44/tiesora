@@ -1,10 +1,10 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { decisionKey, type LostLink, type MemberReview } from '../../services/importDuplicates';
+import { decisionKey, type SkippedLink, type MemberReview } from '../../services/importDuplicates';
 
 interface DuplicateCheckPanelProps {
   reviews: MemberReview[];
-  lost: LostLink[];
+  skippedLinks: SkippedLink[];
   addAsNew: ReadonlySet<string>;
   disabled: boolean;
   onSkip: (memberId: string, personId: string) => void;
@@ -14,13 +14,13 @@ interface DuplicateCheckPanelProps {
 
 export const DuplicateCheckPanel: React.FC<DuplicateCheckPanelProps> = ({
   reviews,
-  lost,
+  skippedLinks,
   addAsNew,
   disabled,
   onSkip,
   onAddAsNew,
 }) => {
-  if (reviews.length === 0 && lost.length === 0) return null;
+  if (reviews.length === 0 && skippedLinks.length === 0) return null;
   const open = reviews.filter(r => r.needsDecision).length;
 
   return (
@@ -85,14 +85,13 @@ export const DuplicateCheckPanel: React.FC<DuplicateCheckPanelProps> = ({
         })}
       </ul>
 
-      {lost.length > 0 && (
-        <div className="mt-3 text-sm text-red-800">
+      {skippedLinks.length > 0 && (
+        <div className="mt-3 text-sm text-gray-800">
           <p className="font-semibold">
-            These links will NOT be created, because someone in them was skipped. Add them by hand on
-            the tree after importing:
+            These new links will be added to people already in the tree. Check that they are right:
           </p>
-          <ul className="list-disc list-inside">
-            {lost.map(link => (
+          <ul className="list-disc list-inside max-h-48 overflow-auto">
+            {skippedLinks.map(link => (
               <li key={link.id}>
                 {link.from}: {link.type} of {link.to}
               </li>

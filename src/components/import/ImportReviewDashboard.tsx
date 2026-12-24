@@ -27,9 +27,8 @@ import { ExtractedTreePreview } from './ExtractedTreePreview';
 import { DuplicateCheckPanel } from './DuplicateCheckPanel';
 import {
   decisionKey,
-  linksLostBySkipping,
+  linksToSkippedPeople,
   reviewDuplicates,
-  type LostLink,
   type MemberReview,
   type TreeData,
 } from '../../services/importDuplicates';
@@ -53,7 +52,7 @@ interface ImportReviewDashboardProps {
   familyId: string;
   onClose: () => void;
   /** Given the links that skipping people leaves out, to list after the import. */
-  onApprove: (lost: LostLink[]) => void;
+  onApprove: () => void;
   /** Why the last import attempt did not run. */
   importError?: string | null;
   /** "Different person" answers. Held by the parent so a retry keeps them. */
@@ -508,8 +507,8 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
     () => (tree ? reviewDuplicates(members, relationships, tree, addAsNew) : []),
     [members, relationships, tree, addAsNew],
   );
-  const lostLinks = useMemo(
-    () => (tree ? linksLostBySkipping(members, relationships, tree) : []),
+  const skippedLinks = useMemo(
+    () => (tree ? linksToSkippedPeople(members, relationships, tree) : []),
     [members, relationships, tree],
   );
   const undecided = reviews.filter(r => r.needsDecision).length;
@@ -580,7 +579,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
       setSaving(true);
       setError(null);
 
-      const approved = await approveImport(jobId, familyId, addAsNew, ({ possible, lost, impossibleDates }) => {
+      const approved = await approveImport(jobId, familyId, addAsNew, ({ possible, skippedLinks: attached, impossibleDates }) => {
         const questions: string[] = [];
         if (impossibleDates.length > 0) {
           questions.push(
@@ -601,8 +600,8 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
               .join(', ')}.`,
           );
         }
-        if (lost.length > 0) {
-          questions.push(`${lost.length} links to skipped people will NOT be created (listed above).`);
+        if (attached.length > 0) {
+          questions.push(`${attached.length} new links will be added to people already in the tree (listed above).`);
         }
         return questions.length === 0 || window.confirm(`${questions.join('\n\n')}\n\nImport anyway?`);
       });
@@ -616,7 +615,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Import approved by admin',
       );
 
-      onApprove(approved.lost);
+      onApprove();
     } catch (err) {
       console.error('Error approving import:', reason(err));
       // Refresh so the screen shows whatever blocked it.
@@ -895,7 +894,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         <div className="flex-1 overflow-auto p-6">
           <DuplicateCheckPanel
             reviews={reviews}
-            lost={lostLinks}
+            skippedLinks={skippedLinks}
             addAsNew={addAsNew}
             disabled={saving}
             onSkip={handleSkipDuplicate}
