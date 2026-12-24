@@ -58,7 +58,8 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({
   relationships.forEach(r => {
     if (r.target_person_id === person.id && ['parent', 'adoptive_parent', 'step_parent'].includes(r.relationship_type)) {
       const p = peopleMap.get(r.source_person_id);
-      if (p) parents.push({ person: p, type: r.relationship_type, relId: r.id });
+      // The same link can be stored more than once; show each person once.
+      if (p && !parents.some(x => x.person.id === p.id)) parents.push({ person: p, type: r.relationship_type, relId: r.id });
     }
   });
 
@@ -85,7 +86,7 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({
   relationships.forEach(r => {
     if (r.source_person_id === person.id && ['parent', 'adoptive_parent', 'step_parent'].includes(r.relationship_type)) {
       const c = peopleMap.get(r.target_person_id);
-      if (c) children.push({ person: c, type: r.relationship_type, relId: r.id });
+      if (c && !children.some(x => x.person.id === c.id)) children.push({ person: c, type: r.relationship_type, relId: r.id });
     }
   });
 

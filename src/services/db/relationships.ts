@@ -1,5 +1,5 @@
 import type { Relationship, RelationshipType } from '../../types';
-import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, queryAll, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import {
   mapRelationship,
@@ -43,6 +43,25 @@ export async function createRelationship(
     target_person_id: input.target_person_id,
     relationship_type: input.relationship_type,
   });
+
+  // Check the database, not just the loaded tree: the screen can be behind.
+  const isSpouse = ['spouse', 'partner'].includes(normalized.relationship_type);
+  const pair = [normalized.source_person_id, normalized.target_person_id];
+  const existing = await queryMany<RelationshipRow>(
+    db()
+      .from('relationships')
+      .select('*')
+      .eq('family_id', input.family_id)
+      .in('source_person_id', isSpouse ? pair : [pair[0]])
+      .in('target_person_id', isSpouse ? pair : [pair[1]])
+      .in(
+        'relationship_type',
+        isSpouse ? ['spouse', 'partner'] : [normalized.relationship_type],
+      ),
+    'check existing links',
+  );
+  // Already saved: use that link instead of storing a second copy.
+  if (existing.length > 0) return mapRelationship(existing[0]);
 
   const row = {
     family_id: input.family_id,

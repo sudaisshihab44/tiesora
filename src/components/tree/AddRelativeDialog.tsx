@@ -325,22 +325,33 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
           people.find((p) => p.id === id)?.display_name ?? 'This person';
         const isChild = relationshipType === 'child';
         // A sibling is linked through each of the target's parents.
-        const siblingParentLinks =
+        const parentLinksOf = (personId: string) =>
           relationshipType === 'sibling'
             ? relationships.filter(
                 (r) =>
-                  r.target_person_id === targetPerson.id &&
+                  r.target_person_id === personId &&
                   ['parent', 'adoptive_parent', 'step_parent'].includes(
                     r.relationship_type,
                   ),
               )
             : [];
+        // When only the selected person has parents recorded, the target joins
+        // that family instead of getting a made-up "Parent of" entry.
+        const targetParentLinks = parentLinksOf(targetPerson.id);
+        const siblingParentLinks =
+          targetParentLinks.length > 0
+            ? targetParentLinks
+            : parentLinksOf(selectedExistingPersonId);
+        const siblingChildId =
+          targetParentLinks.length > 0
+            ? selectedExistingPersonId
+            : targetPerson.id;
         const newParentLinks = siblingParentLinks.filter(
           (r) =>
             !relationships.some(
               (existing) =>
                 existing.source_person_id === r.source_person_id &&
-                existing.target_person_id === selectedExistingPersonId &&
+                existing.target_person_id === siblingChildId &&
                 existing.relationship_type === r.relationship_type,
             ),
         );
@@ -360,7 +371,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
             problem ??= linkProblem(
               relationships,
               r.source_person_id,
-              selectedExistingPersonId,
+              siblingChildId,
               r.relationship_type,
               nameOf,
             );
@@ -406,7 +417,7 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
                 {
                   family_id: familyId,
                   source_person_id: pr.source_person_id,
-                  target_person_id: selectedExistingPersonId,
+                  target_person_id: siblingChildId,
                   relationship_type: pr.relationship_type,
                   relationship_status: 'verified',
                   notes: relationshipNotes.trim() || undefined,
