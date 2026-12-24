@@ -29,6 +29,8 @@ interface JoinFamilyPageProps {
   prefillToken?: string;
   onSuccess: (familyId?: string) => void;
   onBack: () => void;
+  /** Already belongs to a family, so Back returns to it. */
+  hasFamily?: boolean;
   onSignOut: () => void;
 }
 
@@ -37,6 +39,7 @@ export const JoinFamilyPage: React.FC<JoinFamilyPageProps> = ({
   prefillToken,
   onSuccess,
   onBack,
+  hasFamily = false,
   onSignOut,
 }) => {
   const [token, setToken]       = useState(prefillToken ?? '');
@@ -123,7 +126,7 @@ export const JoinFamilyPage: React.FC<JoinFamilyPageProps> = ({
             className="flex items-center gap-1.5 text-xs text-stone-500 hover:text-stone-800 transition-colors"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
-            Back to options
+            {hasFamily ? 'Back to your family' : 'Back to options'}
           </button>
 
           <div className="bg-white rounded-2xl border border-stone-200 shadow-xl overflow-hidden">

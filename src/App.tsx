@@ -821,8 +821,15 @@ export default function App() {
         onBack={() => {
           setInviteToken('');
           clearPendingInvite();
-          setAuthView('onboarding-choice');
+          // Someone who already has a family goes back to it.
+          if (verifiedFamilyId) {
+            void refreshAll();
+            setAuthView('app');
+          } else {
+            setAuthView('onboarding-choice');
+          }
         }}
+        hasFamily={Boolean(verifiedFamilyId)}
         onSignOut={handleSignOut}
       />
     );
