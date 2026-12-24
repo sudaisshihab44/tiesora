@@ -13,6 +13,7 @@ import {
   X, 
   AlertCircle 
 } from 'lucide-react';
+import { useOneAtATime } from '../common/useOneAtATime';
 
 interface EventsPageProps {
   family: Family;
@@ -33,6 +34,7 @@ const EventsPageView: React.FC<EventsPageProps> = ({
   onSelectPerson,
   onRefreshEvents,
 }) => {
+  const once = useOneAtATime();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [eventType, setEventType] = useState<FamilyEvent['event_type']>('reunion');
@@ -233,7 +235,10 @@ const EventsPageView: React.FC<EventsPageProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateEvent} className="p-6 space-y-4 text-xs">
+            <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleCreateEvent(e));
+        }} className="p-6 space-y-4 text-xs">
               {error && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

@@ -6,6 +6,7 @@ import {
   uploadFamilyPhotoAction,
 } from '../../services/dataActions';
 import { X, Upload, Calendar, MapPin, Tag, Image as ImageIcon, AlertCircle, Loader2 } from 'lucide-react';
+import { useOneAtATime } from '../common/useOneAtATime';
 
 interface MemoryUploadModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const MemoryUploadModal: React.FC<MemoryUploadModalProps> = ({
   people,
   onMemoryAdded,
 }) => {
+  const once = useOneAtATime();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [memoryDate, setMemoryDate] = useState('');
@@ -159,7 +161,10 @@ export const MemoryUploadModal: React.FC<MemoryUploadModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 flex-1 overflow-y-auto text-xs">
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleSubmit(e));
+        }} className="p-4 sm:p-6 space-y-4 flex-1 overflow-y-auto text-xs">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

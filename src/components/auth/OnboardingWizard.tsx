@@ -21,6 +21,7 @@ import {
   Loader2,
   AlertCircle,
 } from 'lucide-react';
+import { useOneAtATime } from '../common/useOneAtATime';
 
 interface OnboardingWizardProps {
   isOpen: boolean;
@@ -62,6 +63,7 @@ const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
   const [strayId, setStrayId] = useState<string | null>(null);
 
   const [stepError, setStepError] = useState<string | null>(null);
+  const once = useOneAtATime();
   const [stepSaving, setStepSaving] = useState(false);
 
   const currentUser = storage.getCurrentUser();
@@ -316,7 +318,10 @@ const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
 
           {/* STEP 2: Create a family */}
           {step === 2 && (
-            <form onSubmit={handleStep2Submit} className="space-y-4">
+            <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleStep2Submit(e));
+        }} className="space-y-4">
               <div>
                 <h3 className="text-lg font-bold text-stone-900">Name Your Family Tree</h3>
                 <p className="text-stone-500 mt-0.5">What should this family collection be called?</p>
@@ -386,7 +391,10 @@ const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
 
           {/* STEP 3: Add yourself or the first member */}
           {step === 3 && (
-            <form onSubmit={handleStep3Submit} className="space-y-4">
+            <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleStep3Submit(e));
+        }} className="space-y-4">
               <div>
                 <h3 className="text-lg font-bold text-stone-900">Add the First Family Member</h3>
                 <p className="text-stone-500 mt-0.5">You can start with yourself or an elder relative.</p>
@@ -433,7 +441,10 @@ const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
 
           {/* STEP 4: Add a relative */}
           {step === 4 && (
-            <form onSubmit={handleStep4Submit} className="space-y-4">
+            <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleStep4Submit(e));
+        }} className="space-y-4">
               <div>
                 <h3 className="text-lg font-bold text-stone-900">Add a Connecting Relative</h3>
                 <p className="text-stone-500 mt-0.5">
@@ -545,7 +556,10 @@ const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
                   />
                 </div>
               ) : (
-                <form onSubmit={handleSendInvite} className="space-y-3">
+                <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleSendInvite(e));
+        }} className="space-y-3">
                   <div>
                     <label className="block font-semibold text-stone-700 mb-1">
                       Relative’s Email

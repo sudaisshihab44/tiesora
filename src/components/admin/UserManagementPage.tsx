@@ -12,6 +12,7 @@ import {
   Shield, UserPlus, UserCheck, Mail, Clock, Check, Copy,
   MoreHorizontal, AlertTriangle, Loader2, Ban, RefreshCw, Send,
 } from 'lucide-react';
+import { useOneAtATime } from '../common/useOneAtATime';
 
 interface UserManagementPageProps {
   family: Family;
@@ -53,6 +54,7 @@ const UserManagementPageView: React.FC<UserManagementPageProps> = ({
   const [invitationError, setInvitationError] = useState<{ id: string; msg: string } | null>(null);
 
   // Id of the invitation being created, so a double click can't make two.
+  const once = useOneAtATime();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const isAdmin = currentRole === 'admin';
@@ -608,7 +610,7 @@ const UserManagementPageView: React.FC<UserManagementPageProps> = ({
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
-                            onClick={() => handleRegenerateInvitation(inv)}
+                            onClick={() => once(() => handleRegenerateInvitation(inv))}
                             disabled={busyId !== null}
                             className="px-2.5 py-1 bg-stone-50 border border-stone-200 text-stone-700 hover:bg-stone-100 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors"
                           >
@@ -725,7 +727,7 @@ const UserManagementPageView: React.FC<UserManagementPageProps> = ({
                                 </button>
                               ) : (
                                 <button
-                                  onClick={() => handleResend(mem)}
+                                  onClick={() => once(() => handleResend(mem))}
                                   disabled={busyId !== null}
                                   className="px-2.5 py-1 bg-stone-50 border border-stone-200 text-stone-700 hover:bg-stone-100 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors"
                                 >

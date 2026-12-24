@@ -4,6 +4,7 @@ import { createInvitationAction } from '../../services/dataActions';
 import { isSupabaseConfigured } from '../../services/supabase';
 import { storage } from '../../services/storage';
 import { X, Send, Copy, Check, ShieldCheck, Mail } from 'lucide-react';
+import { useOneAtATime } from '../common/useOneAtATime';
 
 interface InviteModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   currentUser,
   onInviteSent,
 }) => {
+  const once = useOneAtATime();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('viewer');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -119,7 +121,10 @@ export const InviteModal: React.FC<InviteModalProps> = ({
           )}
 
           {!generatedInviteLink ? (
-            <form onSubmit={handleGenerateInvite} className="space-y-4">
+            <form onSubmit={(e) => {
+          e.preventDefault();
+          once(() => handleGenerateInvite(e));
+        }} className="space-y-4">
               <div>
                 <label className="block font-semibold text-stone-700 mb-1">
                   Relative's Email Address
