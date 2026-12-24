@@ -1,5 +1,5 @@
 import type { Memory } from '../../types';
-import { db, defined, execute, queryAll, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
 import { mapMemory, toDbDate } from './mappers';
@@ -122,15 +122,25 @@ export async function updateMemory(
 }
 
 export async function deleteMemory(memoryId: string): Promise<void> {
-  const current = await queryOne<MemoryRow>(
-    db().from('memories').select('*').eq('id', memoryId).single(),
-    'load memory',
-  );
+  const { data: current, error } = await db()
+    .from('memories')
+    .select('*')
+    .eq('id', memoryId)
+    .maybeSingle<MemoryRow>();
+  if (error) throw new DbError('load memory', error);
+  // Already gone (double click, or removed by another admin): nothing to do.
+  if (!current) return;
 
-  await execute(
-    db().from('memories').delete().eq('id', memoryId),
+  // Row-level security blocks a delete silently, without raising an error.
+  const removed = await deleteReturning(
+    db().from('memories').delete().eq('id', memoryId).select('id'),
     'delete memory',
   );
+  if (!removed) {
+    throw new DbError(
+      'The memory was not deleted. Only admins of this family can delete it',
+    );
+  }
 
   // Best-effort removal of the stored object; a failed cleanup must not block
   // deletion of the memory row.

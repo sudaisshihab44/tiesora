@@ -15,7 +15,7 @@ import {
   HelpCircle,
   Download,
 } from 'lucide-react';
-import { db } from '../../services/db/core';
+import { db, queryAll } from '../../services/db/core';
 import {
   ExtractedFamilyMember,
   ExtractedRelationship,
@@ -110,46 +110,38 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
 
       // Load extracted members
       console.log('🔍 [ImportReview] Querying extracted_family_members...');
-      const { data: membersData, error: membersError } = await supabase
-        .from('extracted_family_members')
-        .select('*')
-        .eq('import_job_id', jobId)
-        .order('generation_level', { ascending: true, nullsFirst: false })
-        .order('full_name', { ascending: true });
+      const membersData = await queryAll<EditingMember>(
+        (from, to) =>
+          supabase
+            .from('extracted_family_members')
+            .select('*', { count: 'exact' })
+            .eq('import_job_id', jobId)
+            .order('generation_level', { ascending: true, nullsFirst: false })
+            .order('full_name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+        'Failed to load extracted members',
+      );
 
-      if (membersError) {
-        console.error('❌ [ImportReview] Members query error:', {
-          message: membersError.message,
-          code: membersError.code,
-          details: membersError.details,
-          hint: membersError.hint,
-        });
-        throw new Error(`Failed to load extracted members: ${membersError.message} (${membersError.code})`);
-      }
-
-      console.log('✅ [ImportReview] Members loaded:', membersData?.length || 0, 'records');
-      setMembers((membersData || []) as EditingMember[]);
+      console.log('✅ [ImportReview] Members loaded:', membersData.length, 'records');
+      setMembers(membersData);
 
       // Load extracted relationships
       console.log('🔍 [ImportReview] Querying extracted_relationships...');
-      const { data: relationshipsData, error: relationshipsError } = await supabase
-        .from('extracted_relationships')
-        .select('*')
-        .eq('import_job_id', jobId)
-        .order('created_at', { ascending: true });
+      const relationshipsData = await queryAll<EditingRelationship>(
+        (from, to) =>
+          supabase
+            .from('extracted_relationships')
+            .select('*', { count: 'exact' })
+            .eq('import_job_id', jobId)
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+        'Failed to load extracted relationships',
+      );
 
-      if (relationshipsError) {
-        console.error('❌ [ImportReview] Relationships query error:', {
-          message: relationshipsError.message,
-          code: relationshipsError.code,
-          details: relationshipsError.details,
-          hint: relationshipsError.hint,
-        });
-        throw new Error(`Failed to load extracted relationships: ${relationshipsError.message} (${relationshipsError.code})`);
-      }
-
-      console.log('✅ [ImportReview] Relationships loaded:', relationshipsData?.length || 0, 'records');
-      setRelationships((relationshipsData || []) as EditingRelationship[]);
+      console.log('✅ [ImportReview] Relationships loaded:', relationshipsData.length, 'records');
+      setRelationships(relationshipsData);
 
       // Load conflicts
       console.log('🔍 [ImportReview] Querying import_conflicts...');

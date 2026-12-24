@@ -1,5 +1,5 @@
 import type { ChangeRequest } from '../../types';
-import { db, queryMany, queryOne } from './core';
+import { DbError, db, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapChangeRequest } from './mappers';
 import type { ChangeRequestRow } from './rows';
@@ -109,21 +109,20 @@ export async function reviewChangeRequest(
 ): Promise<ChangeRequest> {
   const current = await getChangeRequest(changeRequestId);
 
-  const updated = await queryOne<ChangeRequestRow>(
-    db()
-      .from('change_requests')
-      .update({
-        status: decision,
-        reviewed_by: reviewer.id,
-        reviewed_at: new Date().toISOString(),
-        review_note: reviewNote?.trim() || null,
-      })
-      .eq('id', changeRequestId)
-      .select('*')
-      .single(),
-    'review change request',
-  );
+  if (current.status !== 'pending') {
+    throw new DbError(`This suggestion was already ${current.status}`);
+  }
+  if (
+    decision === 'approved' &&
+    !['add_person', 'edit_person'].includes(current.change_type)
+  ) {
+    throw new DbError(
+      `A "${current.change_type.replace(/_/g, ' ')}" suggestion cannot be applied automatically. Make the change in the tree, then reject this suggestion with a note`,
+    );
+  }
 
+  // Apply the change before marking it approved: if it fails, the suggestion
+  // stays pending and can be tried again.
   if (decision === 'approved') {
     const payload =
       current.payload && typeof current.payload === 'object'
@@ -164,6 +163,21 @@ export async function reviewChangeRequest(
       }
     }
   }
+
+  const updated = await queryOne<ChangeRequestRow>(
+    db()
+      .from('change_requests')
+      .update({
+        status: decision,
+        reviewed_by: reviewer.id,
+        reviewed_at: new Date().toISOString(),
+        review_note: reviewNote?.trim() || null,
+      })
+      .eq('id', changeRequestId)
+      .select('*')
+      .single(),
+    'review change request',
+  );
 
   const reviewed = mapChangeRequest(updated);
 

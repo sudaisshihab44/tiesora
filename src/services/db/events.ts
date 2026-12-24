@@ -1,5 +1,5 @@
 import type { FamilyEvent } from '../../types';
-import { DbError, db, defined, execute, queryAll, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapEvent, toDbDate } from './mappers';
 import type { EventRow } from './rows';
@@ -123,15 +123,25 @@ export async function updateEvent(
 }
 
 export async function deleteEvent(eventId: string): Promise<void> {
-  const current = await queryOne<EventRow>(
-    db().from('events').select('*').eq('id', eventId).single(),
-    'load event',
-  );
+  const { data: current, error } = await db()
+    .from('events')
+    .select('*')
+    .eq('id', eventId)
+    .maybeSingle<EventRow>();
+  if (error) throw new DbError('load event', error);
+  // Already gone (double click, or removed by another admin): nothing to do.
+  if (!current) return;
 
-  await execute(
-    db().from('events').delete().eq('id', eventId),
+  // Row-level security blocks a delete silently, without raising an error.
+  const removed = await deleteReturning(
+    db().from('events').delete().eq('id', eventId).select('id'),
     'delete event',
   );
+  if (!removed) {
+    throw new DbError(
+      'The event was not deleted. Only admins of this family can delete it',
+    );
+  }
 
   await recordAudit({
     family_id: current.family_id,
