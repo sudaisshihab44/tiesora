@@ -29,6 +29,19 @@ export const InviteModal: React.FC<InviteModalProps> = ({
 
   if (!isOpen) return null;
 
+  // The modal stays mounted: clear the last link or it can't invite again.
+  const close = () => {
+    // A request still running keeps its details, so its link shows correctly later.
+    if (!saving) {
+      setEmail('');
+      setRole('viewer');
+      setCopiedLink(false);
+      setGeneratedInviteLink(null);
+      setError(null);
+    }
+    onClose();
+  };
+
   const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || saving) return;
@@ -93,7 +106,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
             <h3 className="text-base font-bold text-stone-900">Invite Family Relative</h3>
             <p className="text-xs text-stone-500 mt-0.5">Generate a secure invite link to collaborate</p>
           </div>
-          <button onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg transition-colors">
+          <button onClick={close} className="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -143,7 +156,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-100">
-                <button type="button" onClick={onClose} className="px-4 py-2 border border-stone-300 text-stone-700 rounded-xl hover:bg-stone-100">
+                <button type="button" onClick={close} className="px-4 py-2 border border-stone-300 text-stone-700 rounded-xl hover:bg-stone-100">
                   Cancel
                 </button>
                 <button type="submit" disabled={saving} className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white rounded-xl font-semibold shadow-xs flex items-center gap-1.5">
@@ -179,7 +192,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
                 </div>
               </div>
 
-              <button onClick={onClose} className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl font-medium">
+              <button onClick={close} className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl font-medium">
                 Done
               </button>
             </div>

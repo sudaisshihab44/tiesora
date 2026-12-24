@@ -67,13 +67,14 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleNotificationClick = async (notif: AppNotification) => {
+    // Open the linked page even if marking it read fails (e.g. in the demo).
+    setIsNotifOpen(false);
+    if (notif.link_tab) {
+      onNavigate(notif.link_tab);
+    }
     try {
       await markNotificationReadAction(notif.id);
       onRefreshNotifications();
-      setIsNotifOpen(false);
-      if (notif.link_tab) {
-        onNavigate(notif.link_tab);
-      }
     } catch (error) {
       console.error('[Header] mark notification read failed:', error);
     }

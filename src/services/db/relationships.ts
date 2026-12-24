@@ -1,5 +1,5 @@
 import type { Relationship, RelationshipType } from '../../types';
-import { DbError, db, defined, deleteReturning, queryAll, queryMany, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, isGone, queryAll, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import {
   mapRelationship,
@@ -196,6 +196,7 @@ export async function deleteRelationship(
   }
   // Row-level security blocks a delete silently, without raising an error.
   if (!removed) {
+    if (await isGone('relationships', relationshipId)) return;
     throw new DbError(
       'The link was not removed. Only admins of this family can remove links',
     );

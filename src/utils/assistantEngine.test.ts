@@ -90,8 +90,8 @@ const PEOPLE: FamilyPerson[] = [
   person('cousin_child', 'Cousin Child', 'male', 4, { birth_date: '2011-01-01' }),
   person('isolated', 'Isolated Person', 'male', 5),
   person('one_parent_child', 'One Parent Child', 'female', 4),
-  person('duplicate_a', 'Aftab Khan', 'male', 1),
-  person('duplicate_b', 'Aftab Khan', 'male', 3),
+  person('duplicate_a', 'Edo Vale', 'male', 1),
+  person('duplicate_b', 'Edo Vale', 'male', 3),
   person('other_family', 'Other Family Person', 'male', 1, {
     family_id: OTHER_FAMILY_ID,
   }),
@@ -150,7 +150,7 @@ const MEMORIES: Memory[] = [
     title: 'Family Wedding',
     description: 'A recorded family wedding memory.',
     memory_date: '2005-06-01',
-    location: 'Kunigal',
+    location: 'Fernhill',
     image_url: 'https://example.com/memory.jpg',
     tagged_person_ids: ['subject', 'subject_spouse'],
     is_private: false,
@@ -167,7 +167,7 @@ const EVENTS: FamilyEvent[] = [
     title: 'Family Reunion',
     event_type: 'reunion',
     event_date: '2024-12-01',
-    location: 'Kunigal',
+    location: 'Fernhill',
     description: 'A recorded family reunion.',
     associated_person_ids: ['subject', 'sister'],
     created_by: 'test',
@@ -347,14 +347,14 @@ export function runAssistantEngineTestSuite(): {
   }
 
   {
-    const answer = ask('Who is Aftab Khan?');
+    const answer = ask('Who is Edo Vale?');
     check(
       'Duplicate names ask for clarification instead of guessing',
       'clarification with two options',
       `${answer.status} / ${answer.options?.length ?? 0} options`,
       answer.status === 'clarification' &&
         (answer.options?.length ?? 0) === 2 &&
-        includes(answer, 'Aftab Khan'),
+        includes(answer, 'Edo Vale'),
     );
   }
 
@@ -574,9 +574,9 @@ export function runAssistantEngineTestSuite(): {
   }
 
   {
-    const search = ask('Find Aftab');
+    const search = ask('Find Edo');
     const selected = answerFamilyQuestionFromRecords(
-      'Find Aftab',
+      'Find Edo',
       {
         family: FAMILY,
         people: PEOPLE,
@@ -614,7 +614,7 @@ export function runAssistantEngineTestSuite(): {
 
   {
     const answer = answerFamilyQuestionFromRecords(
-      'Who is Darvesh Mohammed?',
+      'Who is Arlo Fernhill?',
       {
         family: FAMILY,
         people: [],

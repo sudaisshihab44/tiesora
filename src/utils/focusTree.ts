@@ -48,22 +48,38 @@ export const FOCUS_DESCENDANT_GENERATIONS = 3;
  * further, focus a person higher or lower in the tree.
  */
 export const MAX_FOCUS_DEPTH_SPAN = 6;
-export const DEFAULT_HOME_PERSON_NAME = 'Darvesh Mohammed';
-
+/**
+ * The tree's root ancestor: of the people with no recorded parents, the one
+ * with the most descendants. A root couple shares them all, so the tie goes to
+ * the man, then to the earliest record. Undefined when no parent links exist.
+ */
 export function findConfiguredHomePerson(
   people: FamilyPerson[],
+  relationships: Relationship[],
 ): FamilyPerson | undefined {
-  const normalized = DEFAULT_HOME_PERSON_NAME.trim().toLowerCase();
-  const matches = people.filter(
-    (person) =>
-      person.full_name.trim().toLowerCase() === normalized ||
-      person.display_name.trim().toLowerCase() === normalized,
-  );
-  if (matches.length === 0) return undefined;
-  const firstGeneration = matches.filter((person) => person.generation_level === 1);
-  if (firstGeneration.length === 1) return firstGeneration[0];
-  if (matches.length === 1) return matches[0];
-  return undefined;
+  const { parentMap, childMap } = buildFocusIndex(people, relationships);
+  const countBelow = (id: string) => {
+    const found = new Set<string>();
+    const queue = [...(childMap.get(id) ?? [])];
+    while (queue.length) {
+      const next = queue.pop()!;
+      if (next === id || found.has(next)) continue;
+      found.add(next);
+      queue.push(...(childMap.get(next) ?? []));
+    }
+    return found.size;
+  };
+  return people
+    .filter((person) => !parentMap.get(person.id)?.length)
+    .map((person) => ({ person, below: countBelow(person.id) }))
+    .filter((root) => root.below > 0)
+    .sort(
+      (a, b) =>
+        b.below - a.below ||
+        Number(b.person.gender === 'male') - Number(a.person.gender === 'male') ||
+        a.person.created_at.localeCompare(b.person.created_at) ||
+        a.person.id.localeCompare(b.person.id),
+    )[0]?.person;
 }
 
 interface FocusIndex {

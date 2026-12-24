@@ -10,6 +10,7 @@
  *   → Any email/password "works" — same as before.
  */
 
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from './supabase';
 import { storage } from './storage';
 import { recordAudit } from './db/auditLogs';
@@ -132,16 +133,47 @@ export async function signIn(
   if (error) return { ok: false, error: error.message };
   if (!data.user) return { ok: false, error: 'Sign-in failed.' };
 
-  const profile = await fetchProfile(data.user.id);
-  return { ok: true, user: profile };
+  try {
+    return { ok: true, user: await fetchProfile(data.user.id) };
+  } catch {
+    return { ok: false, error: 'Signed in, but your profile could not be loaded. Please try again.' };
+  }
 }
 
 // ─── Sign Out ─────────────────────────────────────────────────────────────────
 export async function signOut(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    // With an expired token and no network the library keeps the session, and a
+    // reload would sign this person back in.
+    if (error) {
+      console.warn('[auth] sign-out failed, removing the local session:', error.message);
+      localStorage.removeItem('tiesora_auth_v1');
+    }
+    forgetSignedInData();
   }
   // In demo mode, sign-out just returns to landing — App.tsx handles the view state.
+}
+
+/** Removes the signed-out person's details and chat history from this browser. */
+function forgetSignedInData(): void {
+  storage.forgetSignedInUser();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith('tiesora_heritage_chat_')) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Storage can be unavailable in private modes.
+  }
+}
+
+/** True only when the server rejected the session, not when it was unreachable. */
+function isAuthRejection(error: unknown): boolean {
+  if (isAuthRetryableFetchError(error)) return false;
+  const status = (error as { status?: number } | null)?.status ?? 0;
+  const name = (error as { name?: string } | null)?.name;
+  return name === 'AuthSessionMissingError' || (status >= 400 && status < 500 && status !== 429);
 }
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
@@ -188,8 +220,10 @@ export async function updatePassword(newPassword: string): Promise<{ ok: boolean
     return { ok: true }; // demo mode — no-op
   }
 
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  const { data, error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) return { ok: false, error: error.message };
+  // The reset link opens the app without the usual sign-in, so load the profile here.
+  if (data.user) await fetchProfile(data.user.id).catch(() => {});
   return { ok: true };
 }
 
@@ -216,7 +250,7 @@ export async function getSessionUser(): Promise<UserProfile | null> {
   try {
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) {
-      if (error) {
+      if (error && isAuthRejection(error)) {
         // A deleted/revoked account can leave a stale token behind. Clear it
         // instead of throwing during app boot.
         await supabase.auth.signOut().catch(() => {});
@@ -227,8 +261,8 @@ export async function getSessionUser(): Promise<UserProfile | null> {
     try {
       return await fetchProfile(data.user.id);
     } catch (profileError) {
-      console.warn('[auth] profile unavailable, clearing stale session:', profileError);
-      await supabase.auth.signOut().catch(() => {});
+      console.warn('[auth] profile unavailable:', profileError);
+      if (isAuthRejection(profileError)) await supabase.auth.signOut().catch(() => {});
       return null;
     }
   } catch (error) {
@@ -258,10 +292,14 @@ export function onAuthStateChange(
         callback(profile, event);
       } catch (error) {
         console.warn('[auth] auth event profile load failed:', error);
+        // A network problem must not sign anyone out; a later event retries.
+        if (!isAuthRejection(error)) return;
         await client.auth.signOut().catch(() => {});
         callback(null, 'SIGNED_OUT');
       }
     } else {
+      // Also covers sign-out in another tab and an expired session.
+      if (event === 'SIGNED_OUT') forgetSignedInData();
       callback(null, event);
     }
   });
@@ -272,10 +310,12 @@ export function onAuthStateChange(
 // ─── Get role from DB (never trusts client state) ────────────────────────────
 /**
  * Reads the authenticated user's role and active family directly from
- * Supabase `family_memberships`. Never reads from localStorage, sessionStorage,
- * URL params, or any client-controlled field.
+ * Supabase `family_memberships`. The role never comes from the client. The
+ * family id kept in localStorage only picks which of the user's own families
+ * opens (the one they last had open).
  *
  * Returns null when:
+ *  - The query failed twice (pass `throwOnError` to tell this apart)
  *  - No active membership exists for this user
  *  - The membership has been revoked / suspended
  *  - Supabase is not configured (falls back to localStorage for demo mode)
@@ -283,10 +323,11 @@ export function onAuthStateChange(
  * Fixes applied:
  *  - Removed the `families(name)` FK join — it was fragile and caused silent
  *    errors when the PostgREST schema cache hadn't registered the relationship.
- *  - Changed .single() → .maybeSingle() so zero rows returns null (not an
- *    error), preventing the "PGRST116 no rows" error from propagating.
  */
-export async function getRoleFromDB(userId: string): Promise<{
+export async function getRoleFromDB(
+  userId: string,
+  options: { throwOnError?: boolean } = {},
+): Promise<{
   role: import('../types').Role;
   familyId: string;
   familyName: string;
@@ -301,19 +342,26 @@ export async function getRoleFromDB(userId: string): Promise<{
   // Query only ACTIVE memberships — revoked/suspended are automatically excluded.
   // NOTE: we do NOT join families(name) here because the FK relationship may not
   //       be registered in Supabase's PostgREST schema cache, causing silent failures.
-  const { data, error } = await supabase
-    .from('family_memberships')
-    .select('role, family_id')
-    .eq('user_id', userId)
-    .eq('status', 'active')
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();           // returns null (not error) when 0 rows found
+  const client = supabase;
+  const load = () =>
+    client
+      .from('family_memberships')
+      .select('role, family_id')
+      .eq('user_id', userId)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true });
 
-  if (error) {
-    console.warn('[getRoleFromDB] query error:', error.message, error.code);
+  let result = await load();
+  if (result.error) result = await load();
+
+  if (result.error) {
+    console.warn('[getRoleFromDB] query error:', result.error.message, result.error.code);
+    if (options.throwOnError) throw new Error('Could not load your family. Check your connection and try again.');
     return null;
   }
+
+  const storedId = storage.getCurrentFamilyId();
+  const data = result.data?.find((row) => row.family_id === storedId) ?? result.data?.[0];
   if (!data) return null;     // no active membership
 
   const role = normalizeRole(data.role);
@@ -534,8 +582,9 @@ async function fetchProfile(userId: string): Promise<UserProfile> {
     // The profile trigger may not have committed yet, or the caller may be
     // unauthenticated. Never fall back to localStorage — that could surface a
     // different account's identity.
-    const { data: authData } = await supabase.auth.getUser();
+    const { data: authData, error: authError } = await supabase.auth.getUser();
     const authUser = authData.user;
+    if (authError) throw authError;
     if (authUser?.id === userId) {
       const metadata = authUser.user_metadata as Record<string, unknown> | undefined;
       return {

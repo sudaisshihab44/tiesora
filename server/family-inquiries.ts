@@ -56,6 +56,8 @@ const rateLimits = new Map<string, RateEntry>();
 const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 60_000;
 const MAX_QUESTION_LENGTH = 1200;
+// Person ids are UUIDs; the cap also keeps oversized client context out of prompts.
+const MAX_ID_LENGTH = 64;
 
 const INTENTS = new Set([
   'relationship',
@@ -131,10 +133,10 @@ function sanitizeContext(value: unknown): AssistantConversationContext {
   if (!value || typeof value !== 'object') return {};
   const input = value as Record<string, unknown>;
   const context: AssistantConversationContext = {};
-  if (typeof input.lastPersonId === 'string') context.lastPersonId = input.lastPersonId;
+  if (isId(input.lastPersonId)) context.lastPersonId = input.lastPersonId;
   if (Array.isArray(input.lastPersonIds)) {
     context.lastPersonIds = input.lastPersonIds
-      .filter((id): id is string => typeof id === 'string')
+      .filter(isId)
       .slice(0, 100);
   }
   if (typeof input.lastListLabel === 'string') {
@@ -143,8 +145,8 @@ function sanitizeContext(value: unknown): AssistantConversationContext {
   if (
     input.lastPair &&
     typeof input.lastPair === 'object' &&
-    typeof (input.lastPair as Record<string, unknown>).aId === 'string' &&
-    typeof (input.lastPair as Record<string, unknown>).bId === 'string'
+    isId((input.lastPair as Record<string, unknown>).aId) &&
+    isId((input.lastPair as Record<string, unknown>).bId)
   ) {
     context.lastPair = {
       aId: (input.lastPair as Record<string, string>).aId,
@@ -168,21 +170,16 @@ function sanitizeContext(value: unknown): AssistantConversationContext {
     context.pendingRole = input.pendingRole;
   }
   if (Array.isArray(input.pendingSelections)) {
-    context.pendingSelections = input.pendingSelections
-      .filter(
-        (selection): selection is AssistantSelection =>
-          Boolean(selection) &&
-          typeof selection === 'object' &&
-          typeof (selection as Record<string, unknown>).personId === 'string' &&
-          ['a', 'b', 'subject'].includes(
-            String((selection as Record<string, unknown>).role),
-          ),
-      )
-      .slice(0, 5);
+    context.pendingSelections = sanitizeSelections(input.pendingSelections);
   }
   return context;
 }
 
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_ID_LENGTH;
+}
+
+// Copy only the known fields, so nothing else the client sends travels onward.
 function sanitizeSelections(value: unknown): AssistantSelection[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -190,12 +187,13 @@ function sanitizeSelections(value: unknown): AssistantSelection[] {
       (selection): selection is AssistantSelection =>
         Boolean(selection) &&
         typeof selection === 'object' &&
-        typeof (selection as Record<string, unknown>).personId === 'string' &&
+        isId((selection as Record<string, unknown>).personId) &&
         ['a', 'b', 'subject'].includes(
           String((selection as Record<string, unknown>).role),
         ),
     )
-    .slice(0, 5);
+    .slice(0, 5)
+    .map(({ personId, role }) => ({ personId, role }));
 }
 
 function checkRateLimit(userId: string): boolean {
@@ -390,6 +388,7 @@ function validateSummary(
 async function summarizeVerifiedAnswer(
   answer: AssistantAnswer,
   people: FamilyAssistantRecords['people'],
+  privacy: FamilyAssistantRecords['family']['privacy_settings'],
 ): Promise<AssistantAnswer> {
   if (!envValue('GROQ_API_KEY')) return answer;
   if (!['verified', 'calculated'].includes(answer.status)) return answer;
@@ -403,7 +402,11 @@ async function summarizeVerifiedAnswer(
       name: person.display_name,
       generation: person.generation_level,
       gender: person.gender,
-      birthDate: person.birth_date ?? null,
+      // Same rule as the engine: a family can hide living members' dates.
+      birthDate:
+        privacy.hideLivingDates && person.living_status === 'living'
+          ? null
+          : person.birth_date ?? null,
       deathDate: person.death_date ?? null,
       branch: person.branch ?? null,
     })),
@@ -723,7 +726,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (planned) answer = planned;
   }
 
-  answer = await summarizeVerifiedAnswer(answer, records.people);
+  answer = await summarizeVerifiedAnswer(
+    answer,
+    records.people,
+    records.family.privacy_settings,
+  );
 
   sendJson(res, 200, serializeAnswer(answer));
 }

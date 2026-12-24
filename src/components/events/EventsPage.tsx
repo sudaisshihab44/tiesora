@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Family, FamilyEvent, FamilyPerson, UserProfile } from '../../types';
 import { createEventAction } from '../../services/dataActions';
+import { upcomingBirthdays } from '../common/birthdays';
 import { 
   Calendar, 
   MapPin, 
@@ -23,7 +24,7 @@ interface EventsPageProps {
   onRefreshEvents: () => void;
 }
 
-export const EventsPage: React.FC<EventsPageProps> = ({
+const EventsPageView: React.FC<EventsPageProps> = ({
   family,
   currentUser,
   canEdit,
@@ -45,27 +46,21 @@ export const EventsPage: React.FC<EventsPageProps> = ({
   const peopleMap = new Map<string, FamilyPerson>(people.map(p => [p.id, p]));
 
   // Auto-generate upcoming birthdays from people records
-  const upcomingBirthdays = people
-    .filter(p => p.living_status === 'living' && p.birth_date)
-    .map(p => {
-      const birthMonthDay = p.birth_date!.substring(5); // MM-DD
-      return {
-        id: `bday_${p.id}`,
-        family_id: p.family_id,
-        title: `${p.display_name}’s Birthday`,
-        event_type: 'birthday' as const,
-        event_date: `2027-${birthMonthDay}`,
-        location: p.birth_place || 'Family Gathering',
-        description: `Celebrating ${p.display_name} (Generation ${p.generation_level}).`,
-        associated_person_ids: [p.id],
-        created_by: 'system',
-        created_at: new Date().toISOString(),
-      };
-    })
-    .slice(0, 4);
+  const birthdayEvents = upcomingBirthdays(people, 4).map(({ person: p, date }) => ({
+    id: `bday_${p.id}`,
+    family_id: p.family_id,
+    title: `${p.display_name}’s Birthday`,
+    event_type: 'birthday' as const,
+    event_date: date,
+    location: p.birth_place || 'Family Gathering',
+    description: `Celebrating ${p.display_name} (Generation ${p.generation_level}).`,
+    associated_person_ids: [p.id],
+    created_by: 'system',
+    created_at: new Date().toISOString(),
+  }));
 
   // Combine custom events + birthdays
-  const allEvents = [...events, ...upcomingBirthdays].sort((a, b) =>
+  const allEvents = [...events, ...birthdayEvents].sort((a, b) =>
     a.event_date.localeCompare(b.event_date)
   );
 
@@ -361,3 +356,8 @@ export const EventsPage: React.FC<EventsPageProps> = ({
     </div>
   );
 };
+
+// Remounted per family, so forms, links and filters never carry over to another one.
+export const EventsPage: React.FC<EventsPageProps> = (props) => (
+  <EventsPageView key={props.family.id} {...props} />
+);

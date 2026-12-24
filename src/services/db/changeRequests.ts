@@ -1,5 +1,5 @@
 import type { ChangeRequest } from '../../types';
-import { DbError, db, queryMany, queryOne } from './core';
+import { DbError, db, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapChangeRequest } from './mappers';
 import type { ChangeRequestRow } from './rows';
@@ -14,12 +14,15 @@ export type NewChangeRequest = Omit<
 export async function listChangeRequests(
   familyId: string,
 ): Promise<ChangeRequest[]> {
-  const rows = await queryMany<ChangeRequestRow>(
-    db()
-      .from('change_requests')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('created_at', { ascending: false }),
+  const rows = await queryAll<ChangeRequestRow>(
+    (from, to) =>
+      db()
+        .from('change_requests')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load change requests',
   );
   return rows.map(mapChangeRequest);
@@ -135,14 +138,24 @@ export async function reviewChangeRequest(
         ),
       ) as PersonUpdates;
 
-      if (Object.keys(updates).length > 0) {
-        await updatePerson(current.person_id, updates);
+      if (Object.keys(updates).length === 0) {
+        throw new DbError('This suggestion has nothing that can be applied. Reject it with a note');
       }
-    } else if (current.change_type === 'add_person') {
-      const personInput = payload as Record<string, unknown>;
-      if (personInput.full_name) {
+      await updatePerson(current.person_id, updates);
+    } else if (current.change_type === 'add_person' && payload.full_name) {
+      const personInput = payload;
+      const details = Object.fromEntries(
+        Object.entries(payload).filter(([key]) =>
+          (PERSON_UPDATE_FIELDS as readonly string[]).includes(key),
+        ),
+      ) as PersonUpdates;
+      try {
         await createPerson(
           {
+            ...details,
+            avatar_path: details.avatar_path ?? undefined,
+            // Same id as the suggestion, so approving twice cannot add two people.
+            id: current.id,
             family_id: current.family_id,
             full_name: String(personInput.full_name),
             display_name: String(
@@ -160,7 +173,12 @@ export async function reviewChangeRequest(
           },
           reviewer.id,
         );
+      } catch (error) {
+        // Already added by an earlier try that could not mark the suggestion.
+        if (!(error instanceof DbError && error.code === '23505')) throw error;
       }
+    } else {
+      throw new DbError('This suggestion has nothing that can be applied. Reject it with a note');
     }
   }
 

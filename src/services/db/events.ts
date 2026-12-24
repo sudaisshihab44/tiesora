@@ -1,5 +1,5 @@
 import type { FamilyEvent } from '../../types';
-import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, isGone, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapEvent, toDbDate } from './mappers';
 import type { EventRow } from './rows';
@@ -138,6 +138,7 @@ export async function deleteEvent(eventId: string): Promise<void> {
     'delete event',
   );
   if (!removed) {
+    if (await isGone('events', eventId)) return;
     throw new DbError(
       'The event was not deleted. Only admins of this family can delete it',
     );

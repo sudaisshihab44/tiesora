@@ -1,6 +1,6 @@
 import type { Invitation, Role } from '../../types';
 import { normalizeRole } from '../../types';
-import { DbError, db, execute, queryMany, queryOne } from './core';
+import { DbError, db, deleteReturning, queryAll, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapInvitation } from './mappers';
 import type { InvitationRow } from './rows';
@@ -14,12 +14,15 @@ export interface ValidatedInvitation {
 export async function listInvitations(
   familyId: string,
 ): Promise<Invitation[]> {
-  const rows = await queryMany<InvitationRow>(
-    db()
-      .from('invitations')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('created_at', { ascending: false }),
+  const rows = await queryAll<InvitationRow>(
+    (from, to) =>
+      db()
+        .from('invitations')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load invitations',
   );
   return rows.map(mapInvitation);
@@ -138,9 +141,42 @@ export async function revokeInvitation(
   return invitation;
 }
 
+/** Cancels the unused invitations for an address in one family. */
+export async function revokePendingInvitations(
+  familyId: string,
+  email: string,
+): Promise<void> {
+  const pending = await queryMany<{ id: string }>(
+    db()
+      .from('invitations')
+      .select('id')
+      .eq('family_id', familyId)
+      .eq('email', email.trim().toLowerCase())
+      .is('accepted_at', null)
+      .is('revoked_at', null),
+    'load invitations',
+  );
+  if (pending.length === 0) return;
+
+  // Row-level security blocks an update silently, without raising an error.
+  const revoked = await queryMany<{ id: string }>(
+    db()
+      .from('invitations')
+      .update({ revoked_at: new Date().toISOString() })
+      .in('id', pending.map((row) => row.id))
+      .select('id'),
+    'cancel invitations',
+  );
+  if (revoked.length < pending.length) {
+    throw new DbError('Access was not removed: an unused invitation for this person could not be cancelled');
+  }
+}
+
 export async function deleteInvitation(invitationId: string): Promise<void> {
-  await execute(
-    db().from('invitations').delete().eq('id', invitationId),
+  // Row-level security blocks a delete silently, without raising an error.
+  const removed = await deleteReturning(
+    db().from('invitations').delete().eq('id', invitationId).select('id'),
     'delete invitation',
   );
+  if (!removed) throw new DbError('The invitation was not deleted');
 }

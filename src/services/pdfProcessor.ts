@@ -74,8 +74,6 @@ export async function extractPDFContent(
     const pdf = await loadingTask.promise;
     
     const totalPages = pdf.numPages;
-    console.log(`📄 [PDF] PDF loaded: ${totalPages} pages`);
-    console.log(`📄 [PDF] File size: ${(file.size / 1024).toFixed(2)} KB`);
 
     // Process each page
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
@@ -141,10 +139,6 @@ export async function extractPDFContent(
 
         pages.push(pageContent);
         
-        console.log(`📄 [PDF] Page ${pageNum}: ${extractedText.length} chars, hasText: ${hasText}`);
-        if (extractedText.length > 0) {
-          console.log(`📄 [PDF] Page ${pageNum} preview: "${extractedText.substring(0, 150)}..."`);
-        }
 
       } catch (pageError: any) {
         console.error(`Error processing page ${pageNum}:`, pageError);
@@ -163,18 +157,7 @@ export async function extractPDFContent(
       }
     }
 
-    console.log(`📄 [PDF] PDF processing complete: ${pages.length} pages processed in ${Date.now() - startTime}ms`);
-    
-    // Calculate statistics
-    const pagesWithText = pages.filter(p => p.hasText).length;
-    const pagesScanned = pages.filter(p => p.isScanned).length;
-    const totalChars = pages.reduce((sum, p) => sum + p.extractedText.length, 0);
-    
-    console.log(`📄 [PDF] Statistics:`);
-    console.log(`📄 [PDF]   - Pages with text: ${pagesWithText}/${pages.length}`);
-    console.log(`📄 [PDF]   - Scanned pages: ${pagesScanned}/${pages.length}`);
-    console.log(`📄 [PDF]   - Total characters extracted: ${totalChars}`);
-    console.log(`📄 [PDF]   - Average chars per page: ${(totalChars / pages.length).toFixed(0)}`);
+        
 
     return {
       totalPages,

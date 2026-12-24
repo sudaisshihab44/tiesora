@@ -5,6 +5,7 @@ import {
   createInvitationAction,
   createPersonAction,
   createRelationshipAction,
+  deletePersonAction,
 } from '../../services/dataActions';
 import { Family, FamilyPerson, RelationshipType } from '../../types';
 import {
@@ -27,8 +28,11 @@ interface OnboardingWizardProps {
   onComplete: () => void;
 }
 
-export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
-  isOpen,
+// Mounted only while open, so a second "Create new family" starts at step 1.
+export const OnboardingWizard: React.FC<OnboardingWizardProps> = (props) =>
+  props.isOpen ? <OnboardingSteps {...props} /> : null;
+
+const OnboardingSteps: React.FC<OnboardingWizardProps> = ({
   onClose,
   onComplete,
 }) => {
@@ -52,12 +56,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
 
   // Step 6 state (Invite relative)
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteSent, setInviteSent]   = useState(false);
+  const [inviteLink, setInviteLink]   = useState<string | null>(null);
+  const [relativeAdded, setRelativeAdded] = useState(false);
+  // A relative whose link failed and who could not be removed at the time.
+  const [strayId, setStrayId] = useState<string | null>(null);
 
   const [stepError, setStepError] = useState<string | null>(null);
   const [stepSaving, setStepSaving] = useState(false);
-
-  if (!isOpen) return null;
 
   const currentUser = storage.getCurrentUser();
 
@@ -149,6 +154,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             ? 3
             : 2;
 
+      // Remove the last try's leftover first, so there is never a second copy.
+      if (strayId) {
+        await deletePersonAction(strayId);
+        setStrayId(null);
+      }
+
       const secondPerson = await createPersonAction(
         {
           family_id: createdFamily.id,
@@ -162,41 +173,52 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         currentUser,
       );
 
-      if (relativeRelation === 'parent') {
-        await createRelationshipAction(
-          {
-            family_id: createdFamily.id,
-            source_person_id: secondPerson.id,
-            target_person_id: firstPerson.id,
-            relationship_type: 'parent',
-            relationship_status: 'verified',
-          },
-          currentUser,
-        );
-      } else if (relativeRelation === 'child') {
-        await createRelationshipAction(
-          {
-            family_id: createdFamily.id,
-            source_person_id: firstPerson.id,
-            target_person_id: secondPerson.id,
-            relationship_type: 'parent',
-            relationship_status: 'verified',
-          },
-          currentUser,
-        );
-      } else {
-        await createRelationshipAction(
-          {
-            family_id: createdFamily.id,
-            source_person_id: firstPerson.id,
-            target_person_id: secondPerson.id,
-            relationship_type: 'spouse',
-            relationship_status: 'verified',
-          },
-          currentUser,
-        );
+      try {
+        if (relativeRelation === 'parent') {
+          await createRelationshipAction(
+            {
+              family_id: createdFamily.id,
+              source_person_id: secondPerson.id,
+              target_person_id: firstPerson.id,
+              relationship_type: 'parent',
+              relationship_status: 'verified',
+            },
+            currentUser,
+          );
+        } else if (relativeRelation === 'child') {
+          await createRelationshipAction(
+            {
+              family_id: createdFamily.id,
+              source_person_id: firstPerson.id,
+              target_person_id: secondPerson.id,
+              relationship_type: 'parent',
+              relationship_status: 'verified',
+            },
+            currentUser,
+          );
+        } else {
+          await createRelationshipAction(
+            {
+              family_id: createdFamily.id,
+              source_person_id: firstPerson.id,
+              target_person_id: secondPerson.id,
+              relationship_type: 'spouse',
+              relationship_status: 'verified',
+            },
+            currentUser,
+          );
+        }
+      } catch (error) {
+        // Without the link the new person would be left loose, and a retry
+        // would add them a second time.
+        await deletePersonAction(secondPerson.id).catch((cleanupError) => {
+          console.warn('[OnboardingWizard] could not undo a new member:', cleanupError);
+          setStrayId(secondPerson.id);
+        });
+        throw error;
       }
 
+      setRelativeAdded(true);
       setStep(5);
     } catch (error) {
       setStepError(error instanceof Error ? error.message : String(error));
@@ -213,18 +235,25 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     setStepSaving(true);
 
     try {
-      await createInvitationAction(
+      const token = await createInvitationAction(
         createdFamily.id,
         inviteEmail.trim(),
         'viewer',
         7,
       );
-      setInviteSent(true);
+      // No email is sent, so the link has to be passed on by hand.
+      setInviteLink(`${window.location.origin}/#invite=${token}`);
     } catch (error) {
       setStepError(error instanceof Error ? error.message : String(error));
     } finally {
       setStepSaving(false);
     }
+  };
+
+  // Closing after the family exists still has to load it.
+  const handleClose = () => {
+    if (createdFamily) onComplete();
+    onClose();
   };
 
   return (
@@ -245,7 +274,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               Step {step} of 6
             </span>
           </div>
-          <button onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg">
+          <button onClick={handleClose} disabled={syncLoading || stepSaving} className="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -478,7 +507,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                   <span className="text-[11px] text-emerald-800">Ready</span>
                 </div>
                 <p className="text-[11px] text-stone-500">
-                  {firstPerson?.display_name} {relativeName ? `· Connected to ${relativeName}` : ''}
+                  {firstPerson?.display_name} {relativeAdded ? `· Connected to ${relativeName}` : ''}
                 </p>
               </div>
 
@@ -501,13 +530,19 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 <p className="text-stone-500 mt-0.5">Family history is best preserved together.</p>
               </div>
 
-              {inviteSent ? (
+              {inviteLink ? (
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-2">
                   <ShieldCheck className="w-6 h-6 text-emerald-700 mx-auto" />
-                  <p className="font-bold text-emerald-950">Invitation Queued!</p>
+                  <p className="font-bold text-emerald-950">Invitation link ready</p>
                   <p className="text-stone-600">
-                    We’ve generated access credentials for <strong>{inviteEmail}</strong>.
+                    No email is sent. Copy this link and send it to <strong>{inviteEmail}</strong>. It expires in 7 days.
                   </p>
+                  <input
+                    readOnly
+                    value={inviteLink}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-[11px] font-mono text-stone-700"
+                  />
                 </div>
               ) : (
                 <form onSubmit={handleSendInvite} className="space-y-3">

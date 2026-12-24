@@ -11,7 +11,8 @@ import {
   FileUp,
 } from 'lucide-react';
 import { ImportReviewDashboard } from '../import/ImportReviewDashboard';
-import { executeImportTransaction } from '../../services/importTransaction';
+import { executeImportTransaction, summariseImportNotes } from '../../services/importTransaction';
+import type { LostLink } from '../../services/importDuplicates';
 
 interface ImportFamilyTreeModalProps {
   familyId: string;
@@ -20,7 +21,7 @@ interface ImportFamilyTreeModalProps {
   onImportComplete: () => void;
 }
 
-type ModalStep = 'upload' | 'processing' | 'review' | 'importing';
+type ModalStep = 'upload' | 'processing' | 'review' | 'importing' | 'done';
 
 export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
   familyId,
@@ -34,6 +35,17 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
   const [currentStep, setCurrentStep] = useState<ModalStep>('upload');
   const [jobId, setJobId] = useState<string | null>(null);
   
+  // Import outcome: why it did not run, or what was left out when it did
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<{
+    people: number;
+    relationships: number;
+    notes: string[];
+    lost: LostLink[];
+  } | null>(null);
+  // Kept here: the review screen is replaced while the import runs.
+  const [addAsNew, setAddAsNew] = useState<ReadonlySet<string>>(new Set<string>());
+
   // Upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -151,12 +163,6 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
       return;
     }
 
-    console.log('📤 [Upload] Starting upload:', {
-      fileName: selectedFile.name,
-      fileSize: selectedFile.size,
-      fileType: selectedFile.type,
-      familyId: familyId,
-    });
 
     setUploadStatus('uploading');
     setUploadProgress(0);
@@ -170,23 +176,19 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
       // Upload PDF to Supabase Storage and create import job
       const { uploadPDFForImport } = await import('../../services/pdfImport');
       
-      console.log('📤 [Upload] Calling uploadPDFForImport...');
       const result = await uploadPDFForImport(
         familyId,
         selectedFile,
         (progress) => {
-          console.log(`📤 [Upload] Progress: ${progress}%`);
           setUploadProgress(progress);
         }
       );
 
-      console.log('📤 [Upload] Result:', result);
 
       if (!result.ok || !result.jobId) {
         throw new Error(result.error || 'Upload failed');
       }
 
-      console.log('✅ [Upload] Upload successful! Job ID:', result.jobId);
       setUploadStatus('success');
       setJobId(result.jobId);
       
@@ -219,14 +221,12 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
   // Start AI extraction process
   const startAIExtraction = async (importJobId: string) => {
     try {
-      console.log('🤖 [Extraction] Starting AI extraction for job:', importJobId);
       
       const { supabase } = await import('../../services/supabase');
       const { processPDFFile } = await import('../../services/pdfProcessor');
       const { extractFamilyDataFromPDF } = await import('../../services/aiExtractor');
       
       // First, get the job details to find the PDF file path
-      console.log('🤖 [Extraction] Loading job details...');
       const { data: job, error: jobError } = await supabase!
         .from('family_import_jobs')
         .select('*')
@@ -234,14 +234,11 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
         .single();
       
       if (jobError || !job) {
-        console.error('❌ [Extraction] Failed to load job:', jobError);
         throw new Error('Failed to load import job details');
       }
       
-      console.log('✅ [Extraction] Job loaded:', job);
       
       // Download the PDF file from storage
-      console.log('📥 [Extraction] Downloading PDF from storage:', job.file_path);
       const { data: fileData, error: downloadError } = await supabase!
         .storage
         .from('family-import-pdfs')
@@ -252,25 +249,18 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
         throw new Error('Failed to download PDF file');
       }
       
-      console.log('✅ [Extraction] PDF downloaded, size:', fileData.size, 'bytes');
       
       // Convert blob to File object
       const pdfFile = new File([fileData], job.file_name, { type: 'application/pdf' });
       
       // Process the PDF to extract pages
-      console.log('📄 [Extraction] Processing PDF pages...');
       const processResult = await processPDFFile(pdfFile);
-      
-      if (processResult.errors.length > 0) {
-        console.warn('⚠️ [Extraction] PDF processing had errors:', processResult.errors);
-      }
       
       if (processResult.pages.length === 0) {
         console.error('❌ [Extraction] No pages extracted');
         throw new Error('No pages extracted from PDF');
       }
       
-      console.log(`✅ [Extraction] Extracted ${processResult.pages.length} pages`);
 
       const batchCount = Math.max(1, Math.ceil(processResult.pages.length / 3));
       const initialEstimateMs = Math.max(2 * 60_000, batchCount * 45_000);
@@ -284,7 +274,6 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
       );
       
       // Then extract family data from the processed pages
-      console.log('🤖 [Extraction] Running AI extraction...');
       const extractResult = await extractFamilyDataFromPDF(
         processResult.pages,
         importJobId,
@@ -303,48 +292,48 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
         },
       );
       
-      console.log('🤖 [Extraction] Extraction result:', extractResult);
       
       if (!extractResult.success) {
         console.error('❌ [Extraction] AI extraction failed:', extractResult.error);
         throw new Error(extractResult.error || 'Failed to extract family data');
       }
       
-      console.log('✅ [Extraction] Extraction complete! Moving to review...');
       
       // Move to review step
       setCurrentStep('review');
     } catch (error: any) {
       console.error('❌ [Extraction] Extraction error:', error);
       setErrorMessage(error.message || 'Failed to extract family data. Please try again.');
+      setUploadStatus('error'); // lets "Upload & Analyze" be pressed again
       setCurrentStep('upload');
     }
   };
 
   // Handle approval and import
-  const handleApproveImport = async () => {
+  const handleApproveImport = async (lost: LostLink[]) => {
     if (!jobId) return;
 
+    setImportError(null);
     setCurrentStep('importing');
 
-    try {
-      const result = await executeImportTransaction(jobId, familyId);
+    // Never throws: failures come back in the result.
+    const result = await executeImportTransaction(jobId, familyId);
 
-      if (result.success) {
-        // Notify parent and close
-        onImportComplete();
-        onClose();
-      } else {
-        setErrorMessage(
-          `Import completed with ${result.errors.length} errors. ` +
-          `Imported: ${result.importedPeople} people, ${result.importedRelationships} relationships.`
-        );
-        setCurrentStep('review');
-      }
-    } catch (error: any) {
-      console.error('Import error:', error);
-      setErrorMessage(error.message || 'Failed to import family data.');
+    if (!result.committed) {
+      setImportError(result.errors.join('; ') || 'Failed to import family data.');
       setCurrentStep('review');
+    } else if (result.errors.length > 0 || lost.length > 0) {
+      // Saved, with some rows left out. Never offer to approve it again.
+      setImportResult({
+        people: result.importedPeople,
+        relationships: result.importedRelationships,
+        notes: result.errors,
+        lost,
+      });
+      setCurrentStep('done');
+    } else {
+      onImportComplete();
+      onClose();
     }
   };
 
@@ -371,7 +360,56 @@ export const ImportFamilyTreeModal: React.FC<ImportFamilyTreeModalProps> = ({
         familyId={familyId}
         onClose={onClose}
         onApprove={handleApproveImport}
+        importError={importError}
+        addAsNew={addAsNew}
+        onAddAsNewChange={setAddAsNew}
       />
+    );
+  }
+
+  if (currentStep === 'done' && importResult) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+        <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl p-8">
+          <h3 className="text-xl font-bold text-gray-900 mb-2">Import finished</h3>
+          <p className="text-gray-700 mb-3">
+            Added {importResult.people} people and {importResult.relationships} relationships.
+          </p>
+          {importResult.lost.length > 0 && (
+            <div className="mb-3 text-sm text-red-800">
+              <p className="font-semibold">
+                Add these links by hand on the tree. Note them now: this list is not kept.
+              </p>
+              <ul className="list-disc list-inside max-h-48 overflow-auto">
+                {importResult.lost.map(link => (
+                  <li key={link.id}>
+                    {link.from}: {link.type} of {link.to}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {importResult.notes.length > 0 && (
+            <>
+              <p className="text-sm text-gray-700">Rows not imported: {importResult.notes.length}</p>
+              <ul className="list-disc list-inside text-sm text-gray-600 max-h-48 overflow-auto mb-4">
+                {summariseImportNotes(importResult.notes).map(note => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button
+            onClick={() => {
+              onImportComplete();
+              onClose();
+            }}
+            className="px-6 py-2 bg-[#285C43] text-white font-semibold rounded-lg"
+          >
+            Done
+          </button>
+        </div>
+      </div>
     );
   }
 

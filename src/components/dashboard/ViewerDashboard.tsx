@@ -9,6 +9,7 @@
 import React from 'react';
 import { FamilyImage } from '../common/FamilyImage';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { upcomingBirthdays } from '../common/birthdays';
 import { toRoman } from '../../utils/roman';
 import {
   Family,
@@ -60,9 +61,7 @@ export const ViewerDashboard: React.FC<ViewerDashboardProps> = ({
   const marriages = relationships.filter(r =>
     r.relationship_type === 'spouse' || r.relationship_type === 'partner'
   );
-  const upcoming = people
-    .filter(p => p.living_status === 'living' && p.birth_date)
-    .slice(0, 4);
+  const upcoming = upcomingBirthdays(people, 4).map(b => b.person);
   const recentMemories = memories.slice(0, 4);
 
   // ── Quick-action cards (navigation only, no mutations) ─────────────────────

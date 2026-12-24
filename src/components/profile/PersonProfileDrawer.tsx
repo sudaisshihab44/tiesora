@@ -264,7 +264,7 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({
               title="Parents"
               items={parents.map(({ person: p, type, relId }) => ({
                 person: p,
-                role: type === 'parent' ? (p.gender === 'female' ? 'Mother' : 'Father') : type.replace('_', ' '),
+                role: type === 'parent' ? (p.gender === 'female' ? 'Mother' : p.gender === 'male' ? 'Father' : 'Parent') : type.replace('_', ' '),
                 relId,
                 kind: 'parent',
               }))}
@@ -289,7 +289,7 @@ export const PersonProfileDrawer: React.FC<PersonProfileDrawerProps> = ({
               title="Children"
               items={children.map(({ person: p, type, relId }) => ({
                 person: p,
-                role: type === 'parent' ? (p.gender === 'female' ? 'Daughter' : 'Son') : type.replace('_', ' '),
+                role: type === 'parent' ? (p.gender === 'female' ? 'Daughter' : p.gender === 'male' ? 'Son' : 'Child') : type === 'adoptive_parent' ? 'Adopted child' : 'Step child',
                 relId,
                 kind: 'child',
               }))}

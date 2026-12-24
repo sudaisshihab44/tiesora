@@ -28,7 +28,7 @@ interface MemoriesPageProps {
   onRefreshMemories: () => void;
 }
 
-export const MemoriesPage: React.FC<MemoriesPageProps> = ({
+const MemoriesPageView: React.FC<MemoriesPageProps> = ({
   family,
   currentUser,
   canEdit,
@@ -215,7 +215,7 @@ export const MemoriesPage: React.FC<MemoriesPageProps> = ({
             return (
               <div
                 key={memory.id}
-                onClick={() => setActiveMemory(memory)}
+                onClick={() => { setDeleteError(null); setActiveMemory(memory); }}
                 className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col"
               >
                 <div className="relative aspect-4/3 w-full bg-stone-100 overflow-hidden">
@@ -282,7 +282,7 @@ export const MemoriesPage: React.FC<MemoriesPageProps> = ({
                 <div className="absolute -left-[31px] sm:-left-[39px] top-1.5 w-4 h-4 rounded-full bg-emerald-800 border-4 border-white shadow-xs" />
 
                 <div
-                  onClick={() => setActiveMemory(memory)}
+                  onClick={() => { setDeleteError(null); setActiveMemory(memory); }}
                   className="bg-white rounded-2xl border border-stone-200 p-5 shadow-xs hover:shadow-md transition-all cursor-pointer grid grid-cols-1 md:grid-cols-[200px_1fr] gap-5 items-start"
                 >
                   <FamilyImage
@@ -465,3 +465,8 @@ export const MemoriesPage: React.FC<MemoriesPageProps> = ({
     </div>
   );
 };
+
+// Remounted per family, so forms, links and filters never carry over to another one.
+export const MemoriesPage: React.FC<MemoriesPageProps> = (props) => (
+  <MemoriesPageView key={props.family.id} {...props} />
+);

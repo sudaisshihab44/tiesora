@@ -19,7 +19,7 @@ import {
 import { FamilyImage } from '../common/FamilyImage';
 import { PersonPicker } from '../relationships/PersonPicker';
 import { computeEffectiveGenerations } from '../../utils/generations';
-import { linkProblem } from '../../utils/relationshipLinks';
+import { linkProblem, siblingProblem } from '../../utils/relationshipLinks';
 import {
   PROFILE_PHOTO_ACCEPT,
   prepareProfilePhoto,
@@ -225,8 +225,21 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
     }
   }, [targetPerson, displayName, fullName, connectExistingMode, selectedExistingPersonId, relationshipType, people]);
 
+  // The disabled button only takes effect on the next render; this stops a
+  // second click before that from saving everything twice.
+  const submittingRef = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await save();
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
+  const save = async () => {
     setError(null);
 
     // Validation
@@ -364,6 +377,15 @@ export const AddRelativeDialog: React.FC<AddRelativeDialogProps> = ({
             isChild ? 'parent' : relationshipType,
             nameOf,
           );
+        } else if (
+          (problem = siblingProblem(
+            relationships,
+            targetPerson.id,
+            selectedExistingPersonId,
+            nameOf,
+          ))
+        ) {
+          // Refused: spouses, or one is above the other.
         } else if (siblingParentLinks.length > 0 && newParentLinks.length === 0) {
           problem = 'These two people are already siblings.';
         } else {

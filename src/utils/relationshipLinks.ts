@@ -77,6 +77,29 @@ function ancestorsOf(relationships: Relationship[], personId: string): Set<strin
 }
 
 /**
+ * Why two people cannot be connected as siblings, or null when they can. A
+ * sibling link is stored as shared parents, so linkProblem never sees the pair.
+ */
+export function siblingProblem(
+  relationships: Relationship[],
+  aId: string,
+  bId: string,
+  nameOf: (id: string) => string,
+): string | null {
+  const names = `${nameOf(aId)} and ${nameOf(bId)}`;
+  if (isAlreadyLinked(relationships, aId, bId, 'spouse')) {
+    return `${names} are linked as spouses, so they cannot be siblings.`;
+  }
+  if (
+    ancestorsOf(relationships, aId).has(bId) ||
+    ancestorsOf(relationships, bId).has(aId)
+  ) {
+    return `${names} are already parent and child (or further up the same line), so they cannot be siblings.`;
+  }
+  return null;
+}
+
+/**
  * Why a new link would be wrong, or null when it is fine. Parent links run
  * parent (source) → child (target). Catches links made the wrong way round,
  * which would otherwise put a loop in the tree.

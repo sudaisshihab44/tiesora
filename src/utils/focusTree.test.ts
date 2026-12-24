@@ -222,24 +222,35 @@ export function runFocusTreeTestSuite(): {
   }
 
   {
-    const darvesh = person('darvesh', 'Darvesh Mohammed', 'male', 1);
-    const other = person('other', 'Someone Else', 'female', 1);
-    const found = findConfiguredHomePerson([other, darvesh]);
+    const founder = person('founder', 'Arlo Fernhill', 'male', 1);
+    const wife = person('wife', 'Mira Fernhill', 'female', 1);
+    const son = person('son', 'Bram Fernhill', 'male', 2);
+    const grandson = person('grandson', 'Cole Fernhill', 'male', 3);
+    const inLaw = person('inlaw', 'Dena Marsh', 'female', 2);
+    const loner = person('loner', 'Edo Vale', 'male', 1);
+    const link = (id: string, source: string, target: string, type: Relationship['relationship_type']) =>
+      ({ ...RELATIONSHIPS[0], id, source_person_id: source, target_person_id: target, relationship_type: type });
+    const links = [
+      link('h1', 'founder', 'wife', 'spouse'),
+      link('h2', 'founder', 'son', 'parent'),
+      link('h3', 'wife', 'son', 'parent'),
+      link('h4', 'son', 'grandson', 'parent'),
+      link('h5', 'inlaw', 'grandson', 'parent'),
+    ];
+    const found = findConfiguredHomePerson([loner, inLaw, grandson, son, wife, founder], links);
     results.push({
-      title: 'Configured Darvesh home person is resolved by stable name',
-      expected: 'darvesh',
+      title: 'Home person is the root ancestor with the most descendants',
+      expected: 'founder',
       actual: found?.id ?? 'missing',
-      passed: found?.id === 'darvesh',
+      passed: found?.id === 'founder',
     });
 
-    const duplicate1 = person('dup-1', 'Darvesh Mohammed', 'male', 1);
-    const duplicate2 = person('dup-2', 'Darvesh Mohammed', 'male', 1);
-    const ambiguous = findConfiguredHomePerson([duplicate1, duplicate2]);
+    const none = findConfiguredHomePerson([loner], []);
     results.push({
-      title: 'Ambiguous duplicate home names are not chosen arbitrarily',
+      title: 'A tree with no parent links has no home person',
       expected: 'undefined',
-      actual: String(ambiguous),
-      passed: ambiguous === undefined,
+      actual: String(none),
+      passed: none === undefined && findConfiguredHomePerson([], []) === undefined,
     });
   }
 
@@ -262,20 +273,20 @@ export function runFocusTreeTestSuite(): {
   {
     const homeOnly = isHomeOnlyTreeView({
       homeOnly: true,
-      focusPersonId: 'darvesh',
-      homePersonId: 'darvesh',
+      focusPersonId: 'founder',
+      homePersonId: 'founder',
       pathNodeCount: 0,
     });
     const withPath = isHomeOnlyTreeView({
       homeOnly: true,
-      focusPersonId: 'darvesh',
-      homePersonId: 'darvesh',
+      focusPersonId: 'founder',
+      homePersonId: 'founder',
       pathNodeCount: 3,
     });
     const otherFocus = isHomeOnlyTreeView({
       homeOnly: true,
       focusPersonId: 'other',
-      homePersonId: 'darvesh',
+      homePersonId: 'founder',
       pathNodeCount: 0,
     });
     results.push({

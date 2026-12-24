@@ -1,5 +1,5 @@
 import type { FamilyPerson } from '../../types';
-import { DbError, db, deleteReturning, queryAll, queryOne } from './core';
+import { DbError, db, deleteReturning, isGone, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
 import { mapPerson, toDbDate, toPersonUpdateRow } from './mappers';
@@ -141,6 +141,7 @@ export async function deletePerson(personId: string): Promise<void> {
   }
   // Row-level security blocks a delete silently, without raising an error.
   if (!removed) {
+    if (await isGone('family_people', personId)) return;
     throw new DbError(
       `${person.display_name} was not deleted. Only admins of this family can delete members`,
     );

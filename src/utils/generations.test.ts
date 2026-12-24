@@ -105,6 +105,13 @@ export function runGenerationsTestSuite(): {
   );
   check('two parentless spouses stay put', [loose.get('p'), loose.get('q')], [3, 5]);
 
+  // A stored number that is too high is corrected as well, with everyone below.
+  const tooHigh = computeEffectiveGenerations(
+    [person('a', 5), person('b', 9), person('c', 9)],
+    [link('a', 'b', 'parent'), link('b', 'c', 'parent')],
+  );
+  check('child stored too far below moves up', [tooHigh.get('b'), tooHigh.get('c')], [6, 7]);
+
   // Long chain converges (more than the old 12 passes would allow when links
   // are listed bottom-up).
   const chainPeople = Array.from({ length: 20 }, (_, i) => person(`c${i}`, 1));

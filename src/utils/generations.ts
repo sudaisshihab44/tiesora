@@ -54,6 +54,15 @@ export function computeEffectiveGenerations(
     }
   }
 
+  const parentsOf = new Map<string, string[]>();
+  for (const link of parentLinks) {
+    if (!levels.has(link.source_person_id) || !levels.has(link.target_person_id)) continue;
+    parentsOf.set(link.target_person_id, [
+      ...(parentsOf.get(link.target_person_id) ?? []),
+      link.source_person_id,
+    ]);
+  }
+
   // Iterate to a stable state. The cap prevents cycles from looping forever.
   const maxPasses = Math.max(12, people.length + 2);
   for (let pass = 0; pass < maxPasses; pass++) {
@@ -72,12 +81,12 @@ export function computeEffectiveGenerations(
         changed = true;
       }
     }
-    for (const relationship of parentLinks) {
-      const parentLevel = levels.get(relationship.source_person_id);
-      const childLevel = levels.get(relationship.target_person_id);
-      if (parentLevel === undefined || childLevel === undefined) continue;
-      if (childLevel <= parentLevel) {
-        levels.set(relationship.target_person_id, parentLevel + 1);
+    // One below the lowest parent, whether the stored number was too low or
+    // too high.
+    for (const [childId, parentIds] of parentsOf) {
+      const target = Math.max(...parentIds.map((id) => levels.get(id)!)) + 1;
+      if (levels.get(childId) !== target) {
+        levels.set(childId, target);
         changed = true;
       }
     }

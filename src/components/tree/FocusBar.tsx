@@ -43,6 +43,7 @@ interface FocusBarProps {
   onFitFocus: () => void;
   isHomePerson: boolean;
   hasHomePerson: boolean;
+  homePersonName?: string;
   onGoHome: () => void;
   homeOnly?: boolean;
   onShowChildren?: () => void;
@@ -96,6 +97,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   onFitFocus,
   isHomePerson,
   hasHomePerson,
+  homePersonName,
   onGoHome,
   homeOnly = false,
   onShowChildren,
@@ -170,7 +172,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
             <button
               type="button"
               onClick={onGoHome}
-              title="Return to Darvesh Mohammed, the configured home person"
+              title={`Return to ${homePersonName}, the home person`}
               className="px-2.5 py-1.5 bg-white border border-amber-600/30 text-amber-900 rounded-lg text-[11px] font-semibold hover:bg-amber-50 transition-colors flex items-center gap-1"
             >
               <Home className="w-3.5 h-3.5" />
@@ -208,7 +210,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
               <button
                 type="button"
                 onClick={onShowChildren}
-                title="Show Darvesh Mohammed's children"
+                title={`Show ${focusPerson.display_name}'s children`}
                 className="px-2.5 py-1.5 bg-white border border-emerald-700/30 text-emerald-900 rounded-lg text-[11px] font-semibold hover:bg-emerald-50 transition-colors flex items-center gap-1"
               >
                 <Users className="w-3.5 h-3.5" />

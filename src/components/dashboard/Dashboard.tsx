@@ -1,6 +1,7 @@
 import React from 'react';
 import { FamilyImage } from '../common/FamilyImage';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { upcomingBirthdays } from '../common/birthdays';
 import { calculateRelationship } from '../../utils/relationshipEngine';
 import { toRoman } from '../../utils/roman';
 import {
@@ -60,9 +61,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // The tree has no generation window any more, so report every generation.
   const treeMaxGen = maxGen;
   const pendingRequests = changeRequests.filter(cr => cr.status === 'pending');
-  const livingPeopleWithBirthdays = people
-    .filter(p => p.living_status === 'living' && p.birth_date)
-    .slice(0, 3);
+  const livingPeopleWithBirthdays = upcomingBirthdays(people, 3).map(b => b.person);
   const marriages = relationships.filter(r => ['spouse', 'partner'].includes(r.relationship_type));
 
   const featuredEdge = relationships.find((relationship) =>

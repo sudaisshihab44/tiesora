@@ -86,7 +86,12 @@ export const JoinFamilyPage: React.FC<JoinFamilyPageProps> = ({
       // ── Step 2: accept (creates viewer membership) ─────────────────────────
       const acceptance = await acceptInvitation(trimToken, currentUser.id, currentUser.display_name);
       if (!acceptance.ok) {
-        setError(acceptance.error ?? 'Could not join the family. Please try again.');
+        // The link itself just passed the check, so the usual cause is the account.
+        setError(
+          acceptance.error?.includes('Invalid, expired, or already-used')
+            ? `This invitation could not be used by ${currentUser.email}. Sign in with the email address it was sent to, or ask the family admin for a new link.`
+            : acceptance.error ?? 'Could not join the family. Please try again.',
+        );
         return;
       }
 

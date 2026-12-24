@@ -7,6 +7,7 @@ import type {
   Relationship,
   RelationshipConnectionStatus,
 } from '../types';
+import { findConfiguredHomePerson } from './focusTree';
 import {
   auntsUnclesOf,
   buildFamilyKnowledge,
@@ -979,6 +980,15 @@ function buildContext(
   return next;
 }
 
+/** Two recorded names to use in an example question, home person first. */
+function exampleNames(knowledge: FamilyKnowledge): [string, string] {
+  const first =
+    findConfiguredHomePerson(knowledge.people, knowledge.relationships) ??
+    knowledge.people[0];
+  const second = knowledge.people.find((person) => person.id !== first?.id);
+  return [first?.display_name ?? 'this person', second?.display_name ?? 'that person'];
+}
+
 function suggestionsFor(
   knowledge: FamilyKnowledge,
   primaryId?: string,
@@ -987,7 +997,7 @@ function suggestionsFor(
   const suggestions: string[] = [];
   const primary =
     (primaryId ? knowledge.peopleById.get(primaryId) : undefined) ??
-    knowledge.people.find((person) => person.display_name === 'Darvesh Mohammed') ??
+    findConfiguredHomePerson(knowledge.people, knowledge.relationships) ??
     knowledge.people.find(
       (person) => (knowledge.adjacency.get(person.id)?.size ?? 0) > 0,
     ) ??
@@ -1375,7 +1385,7 @@ function noViewerAnswer(
   context: AssistantConversationContext,
 ): AssistantAnswer {
   return answerBase({
-    text: `I can't verify which member of **${knowledge.family.name}** represents you, so I won't guess. Please name the person you mean, for example: "Who are Darvesh Mohammed's children?"`,
+    text: `I can't verify which member of **${knowledge.family.name}** represents you, so I won't guess. Please name the person you mean, for example: "Who are ${exampleNames(knowledge)[0]}'s children?"`,
     status: 'clarification',
     suggestions: suggestionsFor(knowledge),
     context,
@@ -1585,7 +1595,7 @@ function findRelationshipPair(
 
   return {
     missing: answerBase({
-      text: `To calculate a relationship I need two recorded family members. Name both people, for example: "How is Darvesh Mohammed related to Abdul Hayath?"`,
+      text: `To calculate a relationship I need two recorded family members. Name both people, for example: "How is ${exampleNames(knowledge)[0]} related to ${exampleNames(knowledge)[1]}?"`,
       status: 'clarification',
       suggestions: suggestionsFor(knowledge),
       context,

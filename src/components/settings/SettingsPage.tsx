@@ -39,7 +39,7 @@ interface SettingsPageProps {
   onRefresh: () => void;
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({
+const SettingsPageView: React.FC<SettingsPageProps> = ({
   family,
   people,
   relationships,
@@ -50,6 +50,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 }) => {
   const [name, setName] = useState(family.name);
   const [description, setDescription] = useState(family.description || '');
+  const [saving, setSaving] = useState(false);
   const [copiedSQL, setCopiedSQL] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [testResults, setTestResults] = useState<{ total: number; passed: number; failed: number; results: TestResult[] } | null>(() => runRelationshipTestSuite());
@@ -63,14 +64,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const handleSaveFamily = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
+    if (!canEdit || saving) return;
 
+    setSaving(true);
     setSaveError(null);
 
     try {
       await updateFamilyAction(family.id, {
         name: name.trim(),
-        description: description.trim() || undefined,
+        // An empty string clears it; undefined would leave the old text.
+        description: description.trim(),
       });
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
@@ -79,6 +82,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setSaveError(
         error instanceof Error ? error.message : 'Could not save family settings.',
       );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -290,7 +295,8 @@ CREATE TABLE IF NOT EXISTS public.relationships (...);
 
             <button
               type="submit"
-              className="px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl font-semibold shadow-xs flex items-center gap-1.5 transition-colors"
+              disabled={saving}
+              className="px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white rounded-xl font-semibold shadow-xs flex items-center gap-1.5 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
               Save Changes
@@ -551,3 +557,8 @@ CREATE TABLE IF NOT EXISTS public.relationships (...);
     </div>
   );
 };
+
+// Remounted per family, so forms, links and filters never carry over to another one.
+export const SettingsPage: React.FC<SettingsPageProps> = (props) => (
+  <SettingsPageView key={props.family.id} {...props} />
+);

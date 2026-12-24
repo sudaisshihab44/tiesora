@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Family, FamilyPerson, Memory, UserProfile } from '../../types';
 import {
   createMemoryAction,
+  deleteFamilyPhotoAction,
   uploadFamilyPhotoAction,
 } from '../../services/dataActions';
 import { X, Upload, Calendar, MapPin, Tag, Image as ImageIcon, AlertCircle, Loader2 } from 'lucide-react';
@@ -96,12 +97,14 @@ export const MemoryUploadModal: React.FC<MemoryUploadModalProps> = ({
     }
 
     setSaving(true);
+    let uploadedPath = '';
 
     try {
       // New uploads go to private Storage; external URLs pass through.
       const imageValue = selectedFile
         ? await uploadFamilyPhotoAction(selectedFile, family.id)
         : imageUrl.trim();
+      if (selectedFile) uploadedPath = imageValue;
 
       const newMem = await createMemoryAction(
         {
@@ -127,6 +130,13 @@ export const MemoryUploadModal: React.FC<MemoryUploadModalProps> = ({
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('[MemoryUploadModal] save failed:', err);
+      // A rejected save must not leave the photo behind. Only when the database
+      // answered with an error code: a lost response may still have saved it.
+      if (uploadedPath && (err as { code?: string } | null)?.code) {
+        await deleteFamilyPhotoAction(uploadedPath).catch((cleanupError) => {
+          console.warn('[MemoryUploadModal] uploaded photo cleanup failed:', cleanupError);
+        });
+      }
       setError(message);
     } finally {
       setSaving(false);

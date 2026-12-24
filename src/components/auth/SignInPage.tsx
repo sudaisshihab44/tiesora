@@ -99,7 +99,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({
       const user = result.user;
 
       // Step 2 — verify role from DB (never from client/localStorage)
-      const dbRole = await getRoleFromDB(user.id);
+      const dbRole = await getRoleFromDB(user.id, { throwOnError: true });
 
       if (!dbRole) {
         // Authenticated but no active family membership.
@@ -121,6 +121,9 @@ export const SignInPage: React.FC<SignInPageProps> = ({
 
       // Roles match — proceed
       onSuccess(user, dbRole.role, dbRole.familyId);
+    } catch (err) {
+      // An outage must not look like "no family" and lead to onboarding.
+      setError(err instanceof Error ? err.message : 'Could not sign in. Please try again.');
     } finally {
       setLoading(false);
     }

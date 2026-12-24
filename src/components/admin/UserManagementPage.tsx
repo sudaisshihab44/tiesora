@@ -24,7 +24,7 @@ interface UserManagementPageProps {
 
 type Tab = 'active' | 'invited' | 'pending';
 
-export const UserManagementPage: React.FC<UserManagementPageProps> = ({
+const UserManagementPageView: React.FC<UserManagementPageProps> = ({
   family,
   memberships,
   invitations,
@@ -51,6 +51,9 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   } | null>(null);
   const [regeneratedCopied, setRegeneratedCopied] = useState(false);
   const [invitationError, setInvitationError] = useState<{ id: string; msg: string } | null>(null);
+
+  // Id of the invitation being created, so a double click can't make two.
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const isAdmin = currentRole === 'admin';
 
@@ -184,6 +187,9 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
 
   // ── Resend invite ────────────────────────────────────────────────────────────
   const handleResend = async (mem: FamilyMembership) => {
+    if (busyId) return;
+    setBusyId(mem.id);
+    setRevokeError(null);
     try {
       const token = await createInvitationAction(
         family.id,
@@ -199,13 +205,16 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
       onRefresh();
     } catch (error) {
       console.error('[UserManagementPage] resend failed:', error);
-      setRoleError({
+      // Shown in the actions cell; the role cell is not editable on this tab.
+      setRevokeError({
         id: mem.id,
         msg:
           error instanceof Error
             ? error.message
             : 'Could not regenerate the invitation.',
       });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -226,6 +235,8 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
   };
 
   const handleRegenerateInvitation = async (inv: Invitation) => {
+    if (busyId) return;
+    setBusyId(inv.id);
     setInvitationError(null);
     try {
       const token = await createInvitationAction(family.id, inv.email, inv.role, 7);
@@ -252,6 +263,8 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
             ? error.message
             : 'Could not regenerate the invitation.',
       });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -596,6 +609,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             onClick={() => handleRegenerateInvitation(inv)}
+                            disabled={busyId !== null}
                             className="px-2.5 py-1 bg-stone-50 border border-stone-200 text-stone-700 hover:bg-stone-100 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors"
                           >
                             <RefreshCw className="w-3 h-3" />
@@ -712,6 +726,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                               ) : (
                                 <button
                                   onClick={() => handleResend(mem)}
+                                  disabled={busyId !== null}
                                   className="px-2.5 py-1 bg-stone-50 border border-stone-200 text-stone-700 hover:bg-stone-100 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors"
                                 >
                                   <RefreshCw className="w-3 h-3" />
@@ -761,3 +776,8 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     </div>
   );
 };
+
+// Remounted per family, so forms, links and filters never carry over to another one.
+export const UserManagementPage: React.FC<UserManagementPageProps> = (props) => (
+  <UserManagementPageView key={props.family.id} {...props} />
+);

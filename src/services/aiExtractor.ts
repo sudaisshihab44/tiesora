@@ -54,7 +54,9 @@ interface RawExtractedPerson {
 interface RawExtractedRelationship {
   source_name: string;
   target_name: string;
-  type: 'parent' | 'spouse' | 'child' | 'sibling' | 'adoptive_parent' | 'adopted_child';
+  type:
+    | 'parent' | 'spouse' | 'child' | 'sibling' | 'adoptive_parent' | 'adopted_child'
+    | 'step_parent' | 'partner' | 'guardian';
   marriage_year?: number;
   marriage_date?: string;
   marriage_place?: string;
@@ -82,14 +84,41 @@ interface ExtractionResult {
 // AI EXTRACTION PROMPT ENGINEERING
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-/** The DB uses DATE; the AI may return a bare year. */
-function normalizeDateForDb(value?: string | null): string | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (/^\d{4}$/.test(trimmed)) return `${trimmed}-01-01`;
-  return trimmed;
+// The database refuses a whole batch over one odd value, so anything it would
+// not accept is cleaned or left empty here.
+
+/** A real date as YYYY-MM-DD (a bare year becomes 1 January), or null. */
+function isoDateOrNull(value?: unknown): string | null {
+  const match = /^(\d{4})(?:-(\d{1,2})-(\d{1,2}))?$/.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const [, year, month = '1', day = '1'] = match;
+  const date = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(date) ? date : null;
 }
+
+/** The AI wrote something in a date field that is not a date. */
+const unreadableDate = (value: unknown) =>
+  Boolean(value) && !/^(null|unknown|n\/?a|-)$/i.test(String(value).trim()) && !isoDateOrNull(value);
+
+const wholeNumber = (value: unknown): number | null =>
+  Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
+
+const confidenceScore = (value: unknown): number =>
+  Number(value) > 0 ? Math.min(1, Number(value)) : 0.7;
+
+const pageNumbers = (value: unknown): number[] =>
+  (Array.isArray(value) ? value : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+
+const word = (value: unknown) => String(value ?? '').trim().toLowerCase();
+
+const GENDERS: Record<string, Gender> = {
+  male: 'male', m: 'male', female: 'female', f: 'female', other: 'other', unspecified: 'unspecified',
+};
+
+const LIVING: Record<string, LivingStatus> = {
+  living: 'living', alive: 'living', deceased: 'deceased', dead: 'deceased', unknown: 'unknown',
+};
 
 /** "A.1"/"A" -> 1, "B.2" -> 2, etc. */
 function generationLevelFromLabel(label?: string | null): number | undefined {
@@ -109,9 +138,6 @@ function buildExtractionPrompt(pages: ProcessedPage[], documentType: 'text' | 'd
     })
     .join('\n\n');
 
-  console.log(`ðŸ¤– [Prompt] Building prompt for ${pages.length} pages, type: ${documentType}`);
-  console.log(`ðŸ¤– [Prompt] Combined text length: ${combinedText.length} characters`);
-  console.log(`ðŸ¤– [Prompt] First 300 chars of content:\n${combinedText.substring(0, 300)}`);
 
   return `You are an expert genealogist analyzing a family tree document. Your task is to extract ALL family members and their relationships with high accuracy.
 
@@ -256,11 +282,6 @@ async function callAIExtractionAPI(
 
     if (isTransientRateLimit && attempt < 4) {
       const waitMs = attempt * 15_000;
-      console.warn(
-        `[AI] Rate limited (attempt ${attempt}); retrying in ${Math.round(
-          waitMs / 1000,
-        )}s...`,
-      );
       await new Promise((resolve) => setTimeout(resolve, waitMs));
       return callAIExtractionAPI(prompt, familyId, attempt + 1);
     }
@@ -280,51 +301,33 @@ async function callAIExtractionAPI(
  * Parse AI response into ExtractionResult.
  */
 function parseExtractionResponse(text: string): ExtractionResult {
-  console.log(`ðŸ¤– [Parser] Parsing AI response...`);
-  console.log(`ðŸ¤– [Parser] Raw response length: ${text.length} characters`);
-  console.log(`ðŸ¤– [Parser] First 300 chars:\n"${text.substring(0, 300)}"`);
   
   // Try to extract JSON from the response
   // AI sometimes wraps JSON in markdown code blocks
   let jsonText = text.trim();
   
   // Remove markdown code blocks if present
-  const originalLength = jsonText.length;
   if (jsonText.startsWith('```json')) {
     jsonText = jsonText.substring(7);
-    console.log(`ðŸ¤– [Parser] Removed \`\`\`json prefix`);
   } else if (jsonText.startsWith('```')) {
     jsonText = jsonText.substring(3);
-    console.log(`ðŸ¤– [Parser] Removed \`\`\` prefix`);
   }
-  
+
   if (jsonText.endsWith('```')) {
     jsonText = jsonText.substring(0, jsonText.length - 3);
-    console.log(`ðŸ¤– [Parser] Removed \`\`\` suffix`);
   }
-  
+
   jsonText = jsonText.trim();
-  
-  if (jsonText.length !== originalLength) {
-    console.log(`ðŸ¤– [Parser] Cleaned text length: ${jsonText.length} (was ${originalLength})`);
-  }
 
   // Parse JSON response
   let parsed;
   try {
     parsed = JSON.parse(jsonText);
-    console.log(`âœ… [Parser] JSON parsed successfully`);
-  } catch (parseError: any) {
-    console.error(`âŒ [Parser] JSON parsing failed:`, parseError);
-    console.error(`âŒ [Parser] Failed to parse text (first 1000 chars):\n${jsonText.substring(0, 1000)}`);
-    console.error(`âŒ [Parser] Last 500 chars:\n${jsonText.substring(Math.max(0, jsonText.length - 500))}`);
-    throw new Error(`Failed to parse AI response as JSON: ${parseError.message}`);
+  } catch {
+    // The parser's own message quotes the text, which holds people's names.
+    throw new Error('Failed to parse AI response as JSON');
   }
-  
-  console.log(`âœ… [Parser] Response keys:`, Object.keys(parsed));
-  console.log(`âœ… [Parser] Has 'people' field:`, 'people' in parsed);
-  console.log(`âœ… [Parser] Has 'relationships' field:`, 'relationships' in parsed);
-  
+
   const extractionResult: ExtractionResult = {
     people: parsed.people || [],
     relationships: parsed.relationships || [],
@@ -335,32 +338,14 @@ function parseExtractionResponse(text: string): ExtractionResult {
   
   if (!Array.isArray(extractionResult.people)) {
     console.error(`âŒ [Parser] 'people' field is not an array:`, typeof extractionResult.people);
-    console.error(`âŒ [Parser] 'people' value:`, extractionResult.people);
     extractionResult.people = [];
   }
   
   if (!Array.isArray(extractionResult.relationships)) {
     console.error(`âŒ [Parser] 'relationships' field is not an array:`, typeof extractionResult.relationships);
-    console.error(`âŒ [Parser] 'relationships' value:`, extractionResult.relationships);
     extractionResult.relationships = [];
   }
 
-  console.log(`âœ… [Parser] Extracted: ${extractionResult.people.length} people, ${extractionResult.relationships.length} relationships`);
-  
-  if (extractionResult.people.length === 0) {
-    console.warn(`âš ï¸ [Parser] WARNING: AI returned ZERO people!`);
-    console.warn(`âš ï¸ [Parser] This could mean:`);
-    console.warn(`âš ï¸ [Parser]   1. AI didn't understand the prompt`);
-    console.warn(`âš ï¸ [Parser]   2. PDF text is empty or unreadable`);
-    console.warn(`âš ï¸ [Parser]   3. AI response has wrong structure`);
-    console.warn(`âš ï¸ [Parser] Full parsed response:`, JSON.stringify(parsed, null, 2).substring(0, 1000));
-  } else {
-    console.log(`âœ… [Parser] Sample people:`, extractionResult.people.slice(0, 3).map(p => p.full_name));
-  }
-  
-  if (extractionResult.relationships.length > 0) {
-    console.log(`âœ… [Parser] Sample relationships:`, extractionResult.relationships.slice(0, 3).map(r => `${r.source_name} -> ${r.target_name} (${r.type})`));
-  }
   
   return extractionResult;
 }
@@ -392,18 +377,15 @@ function validatePerson(person: RawExtractedPerson): {
 
   // Validate dates (but don't reject if invalid, just warn and fix)
   if (person.birth_year && (person.birth_year < 1000 || person.birth_year > new Date().getFullYear())) {
-    console.warn(`âš ï¸ [Validation] ${person.full_name}: Invalid birth year ${person.birth_year}, setting to null`);
     normalized.birth_year = undefined;
   }
 
   if (person.death_year && (person.death_year < 1000 || person.death_year > new Date().getFullYear())) {
-    console.warn(`âš ï¸ [Validation] ${person.full_name}: Invalid death year ${person.death_year}, setting to null`);
     normalized.death_year = undefined;
   }
 
   // Validate death after birth (reduce confidence but don't reject)
   if (person.birth_year && person.death_year && person.death_year < person.birth_year) {
-    console.warn(`âš ï¸ [Validation] ${person.full_name}: Death year (${person.death_year}) before birth year (${person.birth_year}), reducing confidence`);
     normalized.confidence = Math.max(0, person.confidence - 0.2);
   }
 
@@ -461,11 +443,9 @@ function validateRelationship(
   );
 
   if (!sourceExists) {
-    console.warn(`âš ï¸ [Validation] Relationship source person not found: ${relationship.source_name}`);
     errors.push(`Source person not found: ${relationship.source_name}`);
   }
   if (!targetExists) {
-    console.warn(`âš ï¸ [Validation] Relationship target person not found: ${relationship.target_name}`);
     errors.push(`Target person not found: ${relationship.target_name}`);
   }
 
@@ -475,9 +455,11 @@ function validateRelationship(
   }
 
   // Validate relationship type
-  const validTypes = ['parent', 'spouse', 'child', 'sibling', 'adoptive_parent', 'adopted_child'];
+  const validTypes = [
+    'parent', 'spouse', 'child', 'sibling', 'adoptive_parent', 'adopted_child',
+    'step_parent', 'partner', 'guardian',
+  ];
   if (!validTypes.includes(relationship.type)) {
-    console.warn(`âš ï¸ [Validation] Invalid relationship type: ${relationship.type}, defaulting to 'parent'`);
     normalized.type = 'parent';
   }
 
@@ -562,59 +544,6 @@ function detectInternalDuplicates(
   return duplicates;
 }
 
-/**
- * Detect duplicates against existing family members
- */
-async function detectExistingDuplicates(
-  extractedPeople: RawExtractedPerson[],
-  familyId: string
-): Promise<Array<{
-  extractedPerson: RawExtractedPerson;
-  existingPersonId: string;
-  existingPersonName: string;
-  similarity: number;
-}>> {
-  if (!supabase) return [];
-
-  try {
-    // Get existing family members
-    const { data: existingPeople, error } = await supabase
-      .from('family_people')
-      .select('id, full_name, display_name')
-      .eq('family_id', familyId);
-
-    if (error || !existingPeople) return [];
-
-    const duplicates: Array<{
-      extractedPerson: RawExtractedPerson;
-      existingPersonId: string;
-      existingPersonName: string;
-      similarity: number;
-    }> = [];
-
-    for (const extracted of extractedPeople) {
-      for (const existing of existingPeople) {
-        const similarity = calculateNameSimilarity(extracted.full_name, existing.full_name);
-        
-        if (similarity > 0.80) {
-          duplicates.push({
-            extractedPerson: extracted,
-            existingPersonId: existing.id,
-            existingPersonName: existing.full_name,
-            similarity,
-          });
-        }
-      }
-    }
-
-    return duplicates;
-
-  } catch (error) {
-    console.error('Error detecting existing duplicates:', error);
-    return [];
-  }
-}
-
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // CONFLICT DETECTION
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -686,8 +615,33 @@ function normalizedPersonKey(name?: string | null): string {
   return (name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/** What the admin should check, gathered while the extraction is cleaned up. */
+interface ExtractionNotes {
+  /** People of one name whose details disagree, now combined into one. */
+  combined: Set<string>;
+  /** Links between two people of one name, who cannot be told apart. */
+  sameName: Set<string>;
+  unmatched: number;
+  unknownType: number;
+}
+
+/** Details that one person cannot have two of. */
+function detailsDisagree(a: RawExtractedPerson, b: RawExtractedPerson): boolean {
+  const differ = (x: unknown, y: unknown) =>
+    [x, y].every(v => v && v !== 'unspecified') && word(x) !== word(y);
+  // "B.2" is generation B.
+  const generation = (label?: string) => label && String(label).split('.')[0];
+  return (
+    differ(a.birth_year, b.birth_year) ||
+    differ(a.death_year, b.death_year) ||
+    differ(a.gender, b.gender) ||
+    differ(generation(a.generation_label), generation(b.generation_label))
+  );
+}
+
 function dedupeExtractedPeople(
   people: RawExtractedPerson[],
+  notes: ExtractionNotes,
 ): RawExtractedPerson[] {
   const byName = new Map<string, RawExtractedPerson>();
 
@@ -703,6 +657,8 @@ function dedupeExtractedPeople(
       });
       continue;
     }
+
+    if (detailsDisagree(existing, person)) notes.combined.add(existing.full_name.trim());
 
     existing.source_pages = Array.from(
       new Set([...existing.source_pages, ...(person.source_pages || [])]),
@@ -737,9 +693,29 @@ function dedupeExtractedPeople(
   return Array.from(byName.values());
 }
 
+/** Words the AI may use for a link, as the types the database knows. */
+const LINK_WORDS: Record<string, RawExtractedRelationship['type']> = {
+  parent: 'parent', father: 'parent', mother: 'parent',
+  child: 'child', son: 'child', daughter: 'child',
+  spouse: 'spouse', husband: 'spouse', wife: 'spouse', married: 'spouse',
+  sibling: 'sibling', brother: 'sibling', sister: 'sibling',
+  adoptive_parent: 'adoptive_parent', adopted_child: 'adopted_child',
+  step_parent: 'step_parent', partner: 'partner', guardian: 'guardian',
+};
+
+const linkWord = (type: unknown) => LINK_WORDS[word(type).replace(/[\s-]+/g, '_')];
+const saysChild = (rel: RawExtractedRelationship) =>
+  ['child', 'adopted_child'].includes(linkWord(rel.type));
+const PARENTAL = ['parent', 'adoptive_parent', 'step_parent'];
+
+/**
+ * Every link once, with the parent as the source: the database stores
+ * "B is child of A" and "A is parent of B" as the same row, and a couple once.
+ */
 function dedupeExtractedRelationships(
   relationships: RawExtractedRelationship[],
   people: RawExtractedPerson[],
+  notes: ExtractionNotes,
 ): RawExtractedRelationship[] {
   const canonicalName = new Map<string, string>();
   people.forEach((person) => {
@@ -748,31 +724,53 @@ function dedupeExtractedRelationships(
 
   const byKey = new Map<string, RawExtractedRelationship>();
 
-  for (const rel of relationships) {
-    const sourceKey = normalizedPersonKey(rel.source_name);
-    const targetKey = normalizedPersonKey(rel.target_name);
-    if (!sourceKey || !targetKey || sourceKey === targetKey) continue;
+  // "parent" links are read first, so they win over a "child" that disagrees.
+  const ordered = [...relationships].sort((a, b) => Number(saysChild(a)) - Number(saysChild(b)));
 
-    const sourceName = canonicalName.get(sourceKey);
-    const targetName = canonicalName.get(targetKey);
-    if (!sourceName || !targetName) continue;
+  for (const rel of ordered) {
+    let type = linkWord(rel.type);
+    let sourceKey = normalizedPersonKey(rel.source_name);
+    let targetKey = normalizedPersonKey(rel.target_name);
+    if (!type) {
+      notes.unknownType++;
+      continue;
+    }
+    if (!canonicalName.has(sourceKey) || !canonicalName.has(targetKey)) {
+      notes.unmatched++;
+      continue;
+    }
+    if (sourceKey === targetKey) {
+      notes.sameName.add(canonicalName.get(sourceKey)!.trim());
+      continue;
+    }
 
-    const key = `${sourceKey}|${targetKey}|${rel.type}`;
-    const normalized = {
-      ...rel,
-      source_name: sourceName,
-      target_name: targetName,
-    };
+    if (type === 'child' || type === 'adopted_child') {
+      type = type === 'child' ? 'parent' : 'adoptive_parent';
+      // The pair is already linked the other way: the AI listed the parent
+      // first here, as it does for a "parent" link.
+      if (byKey.has(`parent|${sourceKey}|${targetKey}`)) continue;
+      [sourceKey, targetKey] = [targetKey, sourceKey];
+    }
+
+    const pair = [sourceKey, targetKey].sort().join('|');
+    const key = PARENTAL.includes(type)
+      ? `parent|${sourceKey}|${targetKey}`
+      : `${type === 'partner' ? 'spouse' : type}|${type === 'guardian' ? `${sourceKey}|${targetKey}` : pair}`;
     const existing = byKey.get(key);
 
     if (!existing) {
       byKey.set(key, {
-        ...normalized,
+        ...rel,
+        type,
+        source_name: canonicalName.get(sourceKey)!,
+        target_name: canonicalName.get(targetKey)!,
         source_pages: [...(rel.source_pages || [])],
       });
       continue;
     }
 
+    // "adoptive" and "step" say more than "parent".
+    if (existing.type === 'parent') existing.type = type;
     existing.source_pages = Array.from(
       new Set([...existing.source_pages, ...(rel.source_pages || [])]),
     ).sort((a, b) => a - b);
@@ -781,9 +779,49 @@ function dedupeExtractedRelationships(
       rel.confidence || 0,
     );
     existing.notes = existing.notes ?? rel.notes;
+    existing.marriage_year = existing.marriage_year ?? rel.marriage_year;
+    existing.marriage_date = existing.marriage_date ?? rel.marriage_date;
+    existing.marriage_place = existing.marriage_place ?? rel.marriage_place;
+    existing.divorce_date = existing.divorce_date ?? rel.divorce_date;
+    existing.spouse_number = existing.spouse_number ?? rel.spouse_number;
   }
 
   return Array.from(byKey.values());
+}
+
+/** Lines for the "Check the PDF" notice on the review screen. */
+function extractionWarnings(
+  notes: ExtractionNotes,
+  links: RawExtractedRelationship[],
+): string[] {
+  const list = (names: Iterable<string>) => {
+    const all = [...names];
+    return all.slice(0, 5).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '');
+  };
+
+  const parents = new Map<string, string[]>();
+  for (const link of links) {
+    if (link.type !== 'parent') continue;
+    parents.set(link.target_name, [...(parents.get(link.target_name) ?? []), link.source_name]);
+  }
+  const crowded = [...parents].filter(([, of]) => of.length > 2).map(([child]) => child);
+  const circular = [...parents].flatMap(([child, of]) =>
+    of.filter(parent => child < parent && parents.get(parent)?.includes(child))
+      .map(parent => `${child} and ${parent}`),
+  );
+
+  return [
+    notes.combined.size &&
+      `Same name with different details, combined into one person (check): ${list(notes.combined)}.`,
+    notes.sameName.size &&
+      `Links between two people of the same name were left out: ${list(notes.sameName)}.`,
+    crowded.length &&
+      `More than two parents listed (two people of one name?): ${list(crowded)}.`,
+    circular.length && `Listed as each other's parent: ${list(circular)}.`,
+    notes.unmatched &&
+      `Links naming someone not in the list of people, left out: ${notes.unmatched}.`,
+    notes.unknownType && `Links of an unknown kind, left out: ${notes.unknownType}.`,
+  ].filter((line): line is string => Boolean(line));
 }
 
 export interface ExtractionProgress {
@@ -827,13 +865,6 @@ export async function extractFamilyDataFromPDF(
     const hasText = pages.some(p => p.extractedText && p.extractedText.length > 100);
     const documentType: 'text' | 'diagram' | 'mixed' = hasText ? 'text' : 'diagram';
 
-    console.log(`ðŸ¤– [Extractor] Processing ${pages.length} pages, document type: ${documentType}`);
-    
-    // Log pages summary
-    const pagesWithText = pages.filter(p => p.extractedText && p.extractedText.length > 100).length;
-    const totalChars = pages.reduce((sum, p) => (p.extractedText?.length || 0) + sum, 0);
-    console.log(`ðŸ¤– [Extractor] Pages with substantial text: ${pagesWithText}/${pages.length}`);
-    console.log(`ðŸ¤– [Extractor] Total characters to analyze: ${totalChars}`);
 
     // Stage 2: Process in batches (5 pages at a time for manageable API calls)
     const BATCH_SIZE = 3;
@@ -842,7 +873,6 @@ export async function extractFamilyDataFromPDF(
       batches.push(pages.slice(i, i + BATCH_SIZE));
     }
 
-    console.log(`ðŸ¤– [Extractor] Split into ${batches.length} batches of ${BATCH_SIZE} pages each`);
     
     if (batches.length === 0) {
       console.error(`ðŸ¤– [Extractor] ERROR: No batches created! This should not happen.`);
@@ -851,6 +881,8 @@ export async function extractFamilyDataFromPDF(
 
     let allPeople: RawExtractedPerson[] = [];
     let allRelationships: RawExtractedRelationship[] = [];
+    // Told to the admin on the review screen: these pages are not in the result.
+    const failedPages: string[] = [];
 
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       const batch = batches[batchIndex];
@@ -865,29 +897,15 @@ export async function extractFamilyDataFromPDF(
         });
       }
 
-      console.log(`ðŸ¤– [Extractor] Processing batch ${batchIndex + 1}/${batches.length} (pages ${batchStart}-${batchEnd})`);
-      
-      // Log batch content summary
-      const batchChars = batch.reduce((sum, p) => (p.extractedText?.length || 0) + sum, 0);
-      console.log(`ðŸ¤– [Extractor] Batch ${batchIndex + 1} content: ${batchChars} characters`);
-
       try {
         const prompt = buildExtractionPrompt(batch, documentType);
-        
-        // Log prompt sample to verify content is being sent
-        console.log(`ðŸ¤– [Extractor] Batch ${batchIndex + 1} prompt sample (first 500 chars):`);
-        console.log(prompt.substring(0, 500) + '...');
-        
         const batchResult = await callAIExtractionAPI(prompt, familyId);
 
         allPeople.push(...batchResult.people);
         allRelationships.push(...batchResult.relationships);
 
-        console.log(`âœ… [Extractor] Batch ${batchIndex + 1} extracted: ${batchResult.people.length} people, ${batchResult.relationships.length} relationships`);
       } catch (batchError: any) {
-        console.error(`âŒ [Extractor] Batch ${batchIndex + 1} failed:`, batchError);
-        console.error(`âŒ [Extractor] Error details:`, batchError.message);
-        console.error(`âŒ [Extractor] Error stack:`, batchError.stack);
+        console.error(`[Extractor] Batch ${batchIndex + 1} failed:`, batchError.message);
         
         // If ALL batches fail, we need to know
         if (batchIndex === batches.length - 1 && allPeople.length === 0) {
@@ -895,6 +913,7 @@ export async function extractFamilyDataFromPDF(
         }
         
         // Continue with other batches
+        failedPages.push(`${batchStart}-${batchEnd}`);
       }
     }
 
@@ -907,11 +926,17 @@ export async function extractFamilyDataFromPDF(
       });
     }
 
-    const beforeDedupe = allPeople.length;
-    allPeople = dedupeExtractedPeople(allPeople);
+    const notes: ExtractionNotes = {
+      combined: new Set(),
+      sameName: new Set(),
+      unmatched: 0,
+      unknownType: 0,
+    };
+    allPeople = dedupeExtractedPeople(allPeople, notes);
     allRelationships = dedupeExtractedRelationships(
       allRelationships,
       allPeople,
+      notes,
     );
 
     const inferredLevels = assignGenerationLevels(
@@ -921,18 +946,13 @@ export async function extractFamilyDataFromPDF(
     allPeople = allPeople.map((person) => ({
       ...person,
       generation_level:
-        person.generation_level ??
+        wholeNumber(person.generation_level) ??
         generationLevelFromLabel(person.generation_label) ??
         inferredLevels.get(person.full_name) ??
         1,
     }));
 
-    console.log(
-      `[Extractor] Deduped people: ${beforeDedupe} -> ${allPeople.length}; ` +
-        `relationships: ${allRelationships.length}`,
-    );
 
-    console.log(`ðŸ¤– [Extractor] Total extracted before validation: ${allPeople.length} people, ${allRelationships.length} relationships`);
     
     if (allPeople.length === 0 && allRelationships.length === 0) {
       console.error(`âŒ [Extractor] CRITICAL: AI extraction returned ZERO results!`);
@@ -944,41 +964,29 @@ export async function extractFamilyDataFromPDF(
     }
 
     const validatedPeople: RawExtractedPerson[] = [];
-    const validationErrors: string[] = [];
-    
-    allPeople.forEach((person, idx) => {
+    let unnamed = 0;
+
+    allPeople.forEach((person) => {
       const validation = validatePerson(person);
       if (validation.valid) {
         validatedPeople.push(validation.normalized);
       } else {
-        validationErrors.push(`Person "${person.full_name}": ${validation.errors.join(', ')}`);
+        unnamed++;
       }
     });
-    
-    if (validationErrors.length > 0) {
-      console.warn(`âš ï¸ [Extractor] Validation rejected ${validationErrors.length} people:`);
-      validationErrors.slice(0, 5).forEach(err => console.warn(`âš ï¸ [Extractor]   - ${err}`));
-    }
 
     const validatedRelationships: RawExtractedRelationship[] = [];
-    const relValidationErrors: string[] = [];
-    
+
     allRelationships.forEach(rel => {
       const validation = validateRelationship(rel, validatedPeople);
       if (validation.valid) {
         validatedRelationships.push(validation.normalized);
       } else {
-        relValidationErrors.push(`Relationship ${rel.source_name} -> ${rel.target_name}: ${validation.errors.join(', ')}`);
+        notes.unmatched++;
       }
     });
-    
-    if (relValidationErrors.length > 0) {
-      console.warn(`âš ï¸ [Extractor] Validation rejected ${relValidationErrors.length} relationships:`);
-      relValidationErrors.slice(0, 5).forEach(err => console.warn(`âš ï¸ [Extractor]   - ${err}`));
-    }
 
-    console.log(`âœ… [Extractor] After validation: ${validatedPeople.length} people, ${validatedRelationships.length} relationships`);
-    
+
     if (validatedPeople.length === 0) {
       console.error(`âŒ [Extractor] CRITICAL: ALL PEOPLE REJECTED DURING VALIDATION!`);
       console.error(`âŒ [Extractor] Original count: ${allPeople.length}, Validated: ${validatedPeople.length}`);
@@ -995,25 +1003,36 @@ export async function extractFamilyDataFromPDF(
     }
 
     // Save extracted people
-    const peopleToInsert = validatedPeople.map(person => ({
-      import_job_id: jobId,
-      family_id: familyId,
-      full_name: person.full_name,
-      gender: person.gender || null,
-      birth_date: normalizeDateForDb(person.birth_date),
-      death_date: normalizeDateForDb(person.death_date),
-      living_status: person.living_status || 'unknown',
-      biography: person.biography || null,
-      generation_label: person.generation_label || null,
-      generation_level: person.generation_level ?? 1,
-      branch: person.branch || null,
-      source_page_numbers: person.source_pages || [],
-      confidence_score: person.confidence || 0.7,
-      verification_status: 'needs_review' as const,
-    }));
+    const unreadableDates: string[] = [];
+    const peopleToInsert = validatedPeople.map(person => {
+      if (unreadableDate(person.birth_date) || unreadableDate(person.death_date)) {
+        unreadableDates.push(person.full_name);
+      }
+      const died = person.death_year || person.death_date;
+      return {
+        import_job_id: jobId,
+        family_id: familyId,
+        full_name: person.full_name,
+        gender: GENDERS[word(person.gender)] ?? null,
+        birth_date: isoDateOrNull(person.birth_date),
+        birth_year: wholeNumber(person.birth_year),
+        birth_place: person.birth_place || null,
+        death_date: isoDateOrNull(person.death_date),
+        death_year: wholeNumber(person.death_year),
+        death_place: person.death_place || null,
+        child_number: wholeNumber(person.child_number),
+        living_status: LIVING[word(person.living_status)] ?? (died ? 'deceased' : 'unknown'),
+        biography: person.biography || null,
+        generation_label: person.generation_label || null,
+        generation_level: person.generation_level ?? 1,
+        branch: person.branch || null,
+        source_page_numbers: pageNumbers(person.source_pages),
+        confidence_score: confidenceScore(person.confidence),
+        verification_status: 'needs_review' as const,
+      };
+    });
 
-    console.log(`ðŸ’¾ [Extractor] Inserting ${peopleToInsert.length} people...`);
-    
+
     if (peopleToInsert.length === 0) {
       console.error(`âŒ [Extractor] ERROR: No people to insert! Extraction failed.`);
       console.error(`âŒ [Extractor] Diagnostic summary:`);
@@ -1038,11 +1057,10 @@ export async function extractFamilyDataFromPDF(
       .select();
 
     if (peopleError) {
-      console.error('Error inserting people:', peopleError);
+      console.error('Error inserting people:', peopleError.message);
       throw new Error(`Failed to save extracted people: ${peopleError.message}`);
     }
 
-    console.log(`âœ… [Extractor] Inserted ${insertedPeople?.length || 0} people successfully`);
     
     if (!insertedPeople || insertedPeople.length === 0) {
       console.error(`âŒ [Extractor] ERROR: Database insert returned ZERO people!`);
@@ -1060,11 +1078,11 @@ export async function extractFamilyDataFromPDF(
     // Save extracted relationships
     const relationshipsToInsert = validatedRelationships
       .map(rel => {
-        const sourceId = nameToIdMap.get(rel.source_name);
-        const targetId = nameToIdMap.get(rel.target_name);
+        // Person names are saved trimmed, so look them up trimmed.
+        const sourceId = nameToIdMap.get(rel.source_name.trim());
+        const targetId = nameToIdMap.get(rel.target_name.trim());
 
         if (!sourceId || !targetId) {
-          console.warn(`Skipping relationship: ${rel.source_name} -> ${rel.target_name} (person not found)`);
           return null;
         }
 
@@ -1074,42 +1092,60 @@ export async function extractFamilyDataFromPDF(
           source_extracted_id: sourceId,
           target_extracted_id: targetId,
           relationship_type: rel.type,
-          confidence_score: rel.confidence || 0.7,
+          confidence_score: confidenceScore(rel.confidence),
           verification_status: 'needs_review' as const,
-          source_page_numbers: rel.source_pages || [],
+          source_page_numbers: pageNumbers(rel.source_pages),
+          marriage_year: wholeNumber(rel.marriage_year),
+          marriage_date: isoDateOrNull(rel.marriage_date),
+          marriage_place: rel.marriage_place || null,
+          divorce_date: isoDateOrNull(rel.divorce_date),
+          is_adoptive: rel.is_adoptive === true || rel.type === 'adoptive_parent',
+          spouse_number: wholeNumber(rel.spouse_number),
+          relationship_notes: rel.notes || null,
         };
       })
       .filter(rel => rel !== null);
 
-    console.log(`ðŸ’¾ [Extractor] Inserting ${relationshipsToInsert.length} relationships...`);
 
-    if (relationshipsToInsert.length === 0) {
-      console.warn(`âš ï¸ [Extractor] WARNING: No relationships to insert`);
-    }
-    
     const { data: insertedRelationships, error: relationshipsError } = await supabase
       .from('extracted_relationships')
       .insert(relationshipsToInsert)
       .select();
 
     if (relationshipsError) {
-      console.error('Error inserting relationships:', relationshipsError);
+      console.error('Error inserting relationships:', relationshipsError.message);
       throw new Error(`Failed to save relationships: ${relationshipsError.message}`);
     }
 
-    console.log(`âœ… [Extractor] Inserted ${insertedRelationships?.length || 0} relationships successfully`);
 
     // Update job status
-    console.log(`ðŸ’¾ [Extractor] Updating job status to 'processed'...`);
-    await supabase
+    const unreadPages = pages
+      .filter(p => !(p.extractedText || p.ocrText || '').trim())
+      .map(p => p.pageNumber);
+    const warnings = [
+      failedPages.length ? `Analysis failed for pages ${failedPages.join(', ')}.` : '',
+      unreadPages.length ? `No text could be read on pages ${unreadPages.join(', ')}.` : '',
+      unnamed ? `Entries without a usable name, left out: ${unnamed}.` : '',
+      unreadableDates.length
+        ? `Dates that could not be read were left empty for: ${unreadableDates.slice(0, 5).join(', ')}${unreadableDates.length > 5 ? ` and ${unreadableDates.length - 5} more` : ''}.`
+        : '',
+      ...extractionWarnings(notes, validatedRelationships),
+    ].filter(Boolean);
+
+    const { error: jobUpdateError } = await supabase
       .from('family_import_jobs')
       .update({
         status: 'processed',
+        processing_error: warnings.join(' ') || null,
         processing_completed_at: new Date().toISOString(),
         extracted_person_count: insertedPeople?.length || 0,
         extracted_relationship_count: insertedRelationships?.length || 0,
       })
       .eq('id', jobId);
+
+    if (jobUpdateError) {
+      throw new Error(`Failed to finish the import job: ${jobUpdateError.message}`);
+    }
 
     if (onProgress) {
       onProgress({
@@ -1119,11 +1155,6 @@ export async function extractFamilyDataFromPDF(
       });
     }
 
-    console.log(`âœ… [Extractor] ========== EXTRACTION COMPLETE ==========`);
-    console.log(`âœ… [Extractor] Extracted People: ${insertedPeople?.length || 0}`);
-    console.log(`âœ… [Extractor] Extracted Relationships: ${insertedRelationships?.length || 0}`);
-    console.log(`âœ… [Extractor] Job Status: processed`);
-    console.log(`âœ… [Extractor] =============================================`);
 
     return {
       success: true,
@@ -1133,7 +1164,7 @@ export async function extractFamilyDataFromPDF(
     };
 
   } catch (error: any) {
-    console.error('Extraction failed:', error);
+    console.error('Extraction failed:', error.message);
     
     // Try to update job status to failed
     try {

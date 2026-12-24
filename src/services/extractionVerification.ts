@@ -276,32 +276,75 @@ export async function mergeExtractedPeople(
     const primary = people.find(p => p.id === primaryId)!;
     const duplicate = people.find(p => p.id === duplicateId)!;
 
-    // Merge data based on strategy
-    const merged: Partial<ExtractedFamilyMember> = {};
+    // A rejected record is never imported: merging into it would lose both.
+    if (primary.verification_status === 'rejected' && duplicate.verification_status !== 'rejected') {
+      return { ok: false, error: 'The record to keep was already rejected. Verify it first.' };
+    }
 
-    if (strategy.preferHigherConfidence) {
-      // Use data from record with higher confidence
-      const usePrimary = (primary.confidence_score || 0) >= (duplicate.confidence_score || 0);
-      const source = usePrimary ? primary : duplicate;
-      
-      Object.assign(merged, source);
-    } else if (strategy.keepPrimary) {
-      Object.assign(merged, primary);
-    } else {
-      // Use most complete data
-      Object.keys(primary).forEach(key => {
-        const pVal = (primary as any)[key];
-        const dVal = (duplicate as any)[key];
-        (merged as any)[key] = pVal || dVal;
-      });
+    // Copy data columns only (never id, job or status). The preferred record
+    // wins; its blanks are filled from the other one.
+    const preferOther =
+      strategy.preferHigherConfidence &&
+      (duplicate.confidence_score || 0) > (primary.confidence_score || 0);
+    const first: any = preferOther ? duplicate : primary;
+    const second: any = preferOther ? primary : duplicate;
+    const blank = (v: unknown) =>
+      v === null || v === undefined || v === '' || v === 'unknown' || v === 'unspecified';
+
+    const merged: Record<string, unknown> = {};
+    for (const key of [
+      'full_name', 'display_name', 'gender', 'birth_date', 'birth_year', 'birth_place',
+      'death_date', 'death_year', 'death_place', 'living_status', 'biography',
+      'generation_label', 'generation_level', 'branch', 'child_number', 'source_text',
+      'confidence_score',
+    ]) {
+      const value = blank(first[key]) ? second[key] : first[key];
+      if (value !== undefined) merged[key] = value;
     }
 
     // Always combine source pages
     if (strategy.preserveAllSources) {
       merged.source_page_numbers = Array.from(new Set([
-        ...primary.source_page_numbers,
-        ...duplicate.source_page_numbers,
+        ...(primary.source_page_numbers || []),
+        ...(duplicate.source_page_numbers || []),
       ])).sort((a, b) => a - b);
+    }
+
+    // Move links first: if anything below fails, merging again is safe.
+    const { data: links, error: linksError } = await supabase
+      .from('extracted_relationships')
+      .select('id, source_extracted_id, target_extracted_id, relationship_type')
+      .eq('import_job_id', primary.import_job_id)
+      .or(`source_extracted_id.in.(${primaryId},${duplicateId}),target_extracted_id.in.(${primaryId},${duplicateId})`);
+    if (linksError) return { ok: false, error: linksError.message };
+
+    const swap = (id: string) => (id === duplicateId ? primaryId : id);
+    // "A is parent of B" and "B is child of A" are one link.
+    const linkKey = (type: string, a: string, b: string) => {
+      if (type === 'spouse' || type === 'partner') return `${type}|${[a, b].sort().join('|')}`;
+      if (type === 'child') return `parent|${b}|${a}`;
+      if (type === 'adopted_child') return `adoptive_parent|${b}|${a}`;
+      return `${type}|${a}|${b}`;
+    };
+    const touches = (l: any) =>
+      l.source_extracted_id === duplicateId || l.target_extracted_id === duplicateId;
+    const seen = new Set<string>();
+    // Links the primary already has come first, so they are the ones kept.
+    for (const link of [...(links || [])].sort((a, b) => Number(touches(a)) - Number(touches(b)))) {
+      const source = swap(link.source_extracted_id);
+      const target = swap(link.target_extracted_id);
+      const key = linkKey(link.relationship_type, source, target);
+      const extra = source === target || seen.has(key);
+      seen.add(key);
+      if (!extra && !touches(link)) continue;
+
+      const table = supabase.from('extracted_relationships');
+      const { error } = extra
+        ? await table.delete().eq('id', link.id)
+        : await table
+            .update({ source_extracted_id: source, target_extracted_id: target })
+            .eq('id', link.id);
+      if (error) return { ok: false, error: error.message };
     }
 
     // Update primary record with merged data
@@ -330,19 +373,8 @@ export async function mergeExtractedPeople(
       .eq('id', duplicateId);
 
     if (rejectError) {
-      console.error('Error marking duplicate as rejected:', rejectError);
+      return { ok: false, error: rejectError.message };
     }
-
-    // Update relationships to point to primary
-    await supabase
-      .from('extracted_relationships')
-      .update({ source_extracted_id: primaryId })
-      .eq('source_extracted_id', duplicateId);
-
-    await supabase
-      .from('extracted_relationships')
-      .update({ target_extracted_id: primaryId })
-      .eq('target_extracted_id', duplicateId);
 
     return { ok: true, mergedId: primaryId };
   } catch (error: any) {

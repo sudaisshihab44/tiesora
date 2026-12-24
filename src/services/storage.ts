@@ -25,6 +25,12 @@ import {
   SAMPLE_AUDIT_LOGS,
   CURRENT_USER
 } from './sampleData';
+import { normalizeRelationshipEndpoints } from './db/mappers';
+
+/** Drops `undefined` fields so a partial update leaves the rest alone. */
+function defined<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'kinroots_user_v1',
@@ -137,6 +143,12 @@ class TiesoraStorage {
     return user;
   }
 
+  /** Drops the signed-in person's details. Only used with a real account. */
+  public forgetSignedInUser() {
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_FAMILY_ID);
+  }
+
   // --- Family ---
   public getFamilies(): Family[] {
     try {
@@ -200,7 +212,7 @@ class TiesoraStorage {
   public updateFamily(familyId: string, updates: Partial<Family>): Family {
     const families = this.getFamilies().map(f => {
       if (f.id === familyId) {
-        return { ...f, ...updates, updated_at: new Date().toISOString() };
+        return { ...f, ...defined(updates), updated_at: new Date().toISOString() };
       }
       return f;
     });
@@ -226,11 +238,11 @@ class TiesoraStorage {
     return people.find(p => p.id === id);
   }
 
-  public addPerson(person: Omit<FamilyPerson, 'id' | 'created_at' | 'updated_at'>): FamilyPerson {
+  public addPerson(person: Omit<FamilyPerson, 'id' | 'created_at' | 'updated_at'> & { id?: string }): FamilyPerson {
     const all = this.getAllPeopleRaw();
     const newPerson: FamilyPerson = {
       ...person,
-      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id: person.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -253,7 +265,7 @@ class TiesoraStorage {
   public updatePerson(id: string, updates: Partial<FamilyPerson>): FamilyPerson {
     const all = this.getAllPeopleRaw().map(p => {
       if (p.id === id) {
-        return { ...p, ...updates, updated_at: new Date().toISOString() };
+        return { ...p, ...defined(updates), updated_at: new Date().toISOString() };
       }
       return p;
     });
@@ -285,6 +297,17 @@ class TiesoraStorage {
       r => r.source_person_id !== id && r.target_person_id !== id
     );
     localStorage.setItem(STORAGE_KEYS.RELATIONSHIPS, JSON.stringify(relationships));
+
+    // Untag the person from memories and events.
+    const without = (ids: string[] | undefined) => (ids ?? []).filter(x => x !== id);
+    const memories: Memory[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.MEMORIES) || '[]');
+    localStorage.setItem(STORAGE_KEYS.MEMORIES, JSON.stringify(
+      memories.map(m => ({ ...m, tagged_person_ids: without(m.tagged_person_ids) })),
+    ));
+    const events: FamilyEvent[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.EVENTS) || '[]');
+    localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(
+      events.map(e => ({ ...e, associated_person_ids: without(e.associated_person_ids) })),
+    ));
 
     if (target) {
       this.logAudit({
@@ -323,8 +346,22 @@ class TiesoraStorage {
 
   public addRelationship(rel: Omit<Relationship, 'id' | 'created_at' | 'updated_at'>): Relationship {
     const all = this.getAllRelationshipsRaw();
+
+    // Same rule as the database mode: never store a link a second time.
+    const ends = normalizeRelationshipEndpoints(rel);
+    const isCouple = (type: string) => type === 'spouse' || type === 'partner';
+    const existing = all.find(r => {
+      if (r.family_id !== rel.family_id) return false;
+      const same = r.source_person_id === ends.source_person_id && r.target_person_id === ends.target_person_id;
+      if (!isCouple(ends.relationship_type)) return same && r.relationship_type === ends.relationship_type;
+      const reversed = r.source_person_id === ends.target_person_id && r.target_person_id === ends.source_person_id;
+      return isCouple(r.relationship_type) && (same || reversed);
+    });
+    if (existing) return existing;
+
     const newRel: Relationship = {
       ...rel,
+      ...ends,
       id: `rel_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -405,7 +442,7 @@ class TiesoraStorage {
     const index = all.findIndex(m => m.id === id);
     if (index === -1) return undefined;
 
-    all[index] = { ...all[index], ...updates };
+    all[index] = { ...all[index], ...defined(updates) };
     localStorage.setItem(STORAGE_KEYS.MEMORIES, JSON.stringify(all));
     this.notify();
     return all[index];
@@ -451,7 +488,7 @@ class TiesoraStorage {
     const index = all.findIndex(e => e.id === id);
     if (index === -1) return undefined;
 
-    all[index] = { ...all[index], ...updates };
+    all[index] = { ...all[index], ...defined(updates) };
     localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(all));
     this.notify();
     return all[index];
@@ -551,6 +588,14 @@ class TiesoraStorage {
     const updated = all.map(m => m.id === membershipId ? { ...m, status: 'suspended' as const } : m);
     localStorage.setItem(STORAGE_KEYS.MEMBERSHIPS, JSON.stringify(updated));
 
+    // An invitation not yet used must not let this person back in.
+    const invitations = this.getInvitations().map(i =>
+      i.family_id === target.family_id && !i.accepted_at && i.email.toLowerCase() === target.user_email.toLowerCase()
+        ? { ...i, revoked_at: new Date().toISOString() }
+        : i,
+    );
+    localStorage.setItem(STORAGE_KEYS.INVITATIONS, JSON.stringify(invitations));
+
     this.logAudit({
       family_id: target.family_id,
       action: 'Revoked Access',
@@ -637,15 +682,22 @@ class TiesoraStorage {
       localStorage.setItem(STORAGE_KEYS.INVITATIONS, JSON.stringify(all));
     }
 
-    // Create membership for the accepting user
-    this.addMembership({
-      family_id: inv.family_id,
-      user_id: userId,
-      user_email: inv.email,
-      user_name: userName,
-      role: inv.role,
-      status: 'active',
-    });
+    // Reuse this person's membership (or their invited placeholder) if there is
+    // one, and never downgrade an admin — the database does the same.
+    const members: FamilyMembership[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.MEMBERSHIPS) || '[]');
+    const mine =
+      members.find(m => m.family_id === inv.family_id && m.user_id === userId) ??
+      members.find(m => m.family_id === inv.family_id && m.status === 'invited' && m.user_email.toLowerCase() === inv.email.toLowerCase());
+    const role: Role = mine?.status === 'active' && mine.role === 'admin' ? 'admin' : inv.role;
+    const joined = { user_id: userId, user_name: userName, role, status: 'active' as const };
+
+    if (mine) {
+      localStorage.setItem(STORAGE_KEYS.MEMBERSHIPS, JSON.stringify(
+        members.map(m => m.id === mine.id ? { ...m, ...joined } : m),
+      ));
+    } else {
+      this.addMembership({ family_id: inv.family_id, user_email: inv.email, ...joined });
+    }
 
     this.logAudit({
       family_id: inv.family_id,
@@ -708,15 +760,34 @@ class TiesoraStorage {
     if (targetIndex === -1) return;
 
     const cr = all[targetIndex];
+    if (cr.status !== 'pending') throw new Error(`This suggestion was already ${cr.status}`);
+
+    // Apply before marking, as the database mode does.
+    if (decision === 'approved') {
+      // A suggestion never chooses the record's id or family.
+      const { id: _id, family_id: _family, ...payload } = (cr.payload ?? {}) as Partial<FamilyPerson>;
+      if (cr.change_type === 'edit_person' && cr.person_id) {
+        this.updatePerson(cr.person_id, payload);
+      } else if (cr.change_type === 'add_person' && payload.full_name) {
+        this.addPerson({
+          gender: 'unspecified',
+          generation_level: 1,
+          date_precision: 'unknown',
+          living_status: 'living',
+          ...payload,
+          display_name: payload.display_name ?? payload.full_name,
+          full_name: payload.full_name,
+          family_id: cr.family_id,
+          created_by: currentUser.id,
+        });
+      } else {
+        throw new Error('This suggestion cannot be applied automatically. Make the change in the tree, then reject it with a note.');
+      }
+    }
     cr.status = decision;
     cr.reviewed_by = currentUser.display_name;
     cr.reviewed_at = new Date().toISOString();
     cr.review_note = reviewNote;
-
-    // If approved and has payload for person edit
-    if (decision === 'approved' && cr.person_id && cr.change_type === 'edit_person') {
-      this.updatePerson(cr.person_id, cr.payload);
-    }
 
     localStorage.setItem(STORAGE_KEYS.CHANGE_REQUESTS, JSON.stringify(all));
 

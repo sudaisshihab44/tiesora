@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Users,
   GitBranch,
@@ -24,6 +24,21 @@ import {
   FamilyImportJob,
 } from '../../types';
 import { ExtractedTreePreview } from './ExtractedTreePreview';
+import { DuplicateCheckPanel } from './DuplicateCheckPanel';
+import {
+  decisionKey,
+  linksLostBySkipping,
+  reviewDuplicates,
+  type LostLink,
+  type MemberReview,
+  type TreeData,
+} from '../../services/importDuplicates';
+import {
+  approveImport,
+  loadTree,
+  skipAsExisting,
+  undoSkip,
+} from '../../services/importApproval';
 import {
   calculatePersonConfidence,
   calculateRelationshipConfidence,
@@ -37,7 +52,13 @@ interface ImportReviewDashboardProps {
   jobId: string;
   familyId: string;
   onClose: () => void;
-  onApprove: () => void;
+  /** Given the links that skipping people leaves out, to list after the import. */
+  onApprove: (lost: LostLink[]) => void;
+  /** Why the last import attempt did not run. */
+  importError?: string | null;
+  /** "Different person" answers. Held by the parent so a retry keeps them. */
+  addAsNew: ReadonlySet<string>;
+  onAddAsNewChange: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
 }
 
 type TabType = 'members' | 'relationships' | 'conflicts' | 'preview';
@@ -50,11 +71,17 @@ interface EditingRelationship extends ExtractedRelationship {
   isEditing?: boolean;
 }
 
+/** For the console: database error "details" can hold whole rows of people. */
+const reason = (err: unknown) => (err as { message?: string } | null)?.message ?? 'unknown error';
+
 export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
   jobId,
   familyId,
   onClose,
   onApprove,
+  importError,
+  addAsNew,
+  onAddAsNewChange,
 }) => {
   const supabase = db();
   const [activeTab, setActiveTab] = useState<TabType>('members');
@@ -64,7 +91,11 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
   const [conflicts, setConflicts] = useState<ImportConflict[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(importError ?? null);
+  // Approval stays blocked while the review data or the current tree is missing.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tree, setTree] = useState<TreeData | null>(null);
+  const approving = useRef(false);
   const [selectedMember, setSelectedMember] = useState<string | null>(null);
   const [mergeMode, setMergeMode] = useState(false);
   const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
@@ -74,21 +105,21 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
     loadReviewData();
   }, [jobId]);
 
-  const loadReviewData = async () => {
+  /** `quiet` refreshes behind the screen, keeping the tab and open forms. */
+  const loadReviewData = async (quiet = false) => {
     try {
-      setLoading(true);
-      setError(null);
-
-      console.log('🔍 [ImportReview] Starting data load for jobId:', jobId);
-      console.log('🔍 [ImportReview] familyId:', familyId);
+      if (!quiet) {
+        setLoading(true);
+        setTree(null);
+      }
+      setError(importError ?? null);
+      setLoadError(null);
 
       // Get current user
       const { data: { user } } = await supabase.auth.getUser();
       setCurrentUserId(user?.id ?? null);
-      console.log('🔍 [ImportReview] Current user ID:', user?.id);
 
       // Load job details
-      console.log('🔍 [ImportReview] Querying family_import_jobs...');
       const { data: jobData, error: jobError } = await supabase
         .from('family_import_jobs')
         .select('*')
@@ -105,11 +136,9 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         throw new Error(`Failed to load import job: ${jobError.message} (${jobError.code})`);
       }
       
-      console.log('✅ [ImportReview] Job loaded:', jobData);
       setJob(jobData as FamilyImportJob);
 
       // Load extracted members
-      console.log('🔍 [ImportReview] Querying extracted_family_members...');
       const membersData = await queryAll<EditingMember>(
         (from, to) =>
           supabase
@@ -123,11 +152,9 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Failed to load extracted members',
       );
 
-      console.log('✅ [ImportReview] Members loaded:', membersData.length, 'records');
       setMembers(membersData);
 
       // Load extracted relationships
-      console.log('🔍 [ImportReview] Querying extracted_relationships...');
       const relationshipsData = await queryAll<EditingRelationship>(
         (from, to) =>
           supabase
@@ -140,11 +167,9 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Failed to load extracted relationships',
       );
 
-      console.log('✅ [ImportReview] Relationships loaded:', relationshipsData.length, 'records');
       setRelationships(relationshipsData);
 
       // Load conflicts
-      console.log('🔍 [ImportReview] Querying import_conflicts...');
       const { data: conflictsData, error: conflictsError } = await supabase
         .from('import_conflicts')
         .select('*')
@@ -153,26 +178,17 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         .order('created_at', { ascending: false });
 
       if (conflictsError) {
-        console.error('❌ [ImportReview] Conflicts query error:', {
-          message: conflictsError.message,
-          code: conflictsError.code,
-          details: conflictsError.details,
-          hint: conflictsError.hint,
-        });
-        // Don't throw for conflicts - they might not exist yet
-        console.warn('⚠️ [ImportReview] Conflicts query failed, continuing...');
-      } else {
-        console.log('✅ [ImportReview] Conflicts loaded:', conflictsData?.length || 0, 'records');
+        throw new Error(`Failed to load conflicts: ${conflictsError.message}`);
       }
-      
       setConflicts((conflictsData || []) as ImportConflict[]);
-      
-      console.log('✅ [ImportReview] All data loaded successfully');
+
+      // The people already in the tree, for the duplicate check
+      setTree(await loadTree(familyId));
     } catch (err) {
-      console.error('❌ [ImportReview] Error loading review data:', err);
+      console.error('❌ [ImportReview] Error loading review data:', reason(err));
       const errorMessage = err instanceof Error ? err.message : 'Failed to load review data';
-      console.error('❌ [ImportReview] Final error message:', errorMessage);
       setError(errorMessage);
+      setLoadError(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -202,7 +218,10 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
     }
   };
 
-  const handleUpdateMember = async (memberId: string, updates: Partial<ExtractedFamilyMember>) => {
+  const handleUpdateMember = async (
+    memberId: string,
+    updates: Partial<ExtractedFamilyMember>,
+  ): Promise<boolean> => {
     try {
       setSaving(true);
 
@@ -216,8 +235,16 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         const metrics = calculatePersonConfidence(updatedMember);
         dbUpdates.confidence_score = metrics.overall;
 
-        // Auto-update verification status based on new confidence
-        if (metrics.overall >= 0.9) {
+        // Auto-update verification status based on new confidence, but never
+        // over a status chosen now, or a person the admin left out.
+        const keepStatus =
+          (updates.verification_status !== undefined &&
+            updates.verification_status !== member.verification_status) ||
+          member.verification_status === 'duplicate' ||
+          member.verification_status === 'rejected';
+        if (keepStatus) {
+          // leave it
+        } else if (metrics.overall >= 0.9) {
           dbUpdates.verification_status = 'verified';
         } else if (metrics.overall >= 0.6) {
           dbUpdates.verification_status = 'needs_review';
@@ -243,9 +270,11 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         dbUpdates,
         'Manual edit by admin',
       );
+      return true;
     } catch (err) {
-      console.error('Error updating member:', err);
-      setError(err instanceof Error ? err.message : 'Failed to update member');
+      console.error('Error updating member:', reason(err));
+      setError(reason(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -254,7 +283,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
   const handleUpdateRelationship = async (
     relationshipId: string,
     updates: Partial<ExtractedRelationship>
-  ) => {
+  ): Promise<boolean> => {
     try {
       setSaving(true);
 
@@ -303,9 +332,11 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         dbUpdates,
         'Manual edit by admin',
       );
+      return true;
     } catch (err) {
-      console.error('Error updating relationship:', err);
-      setError(err instanceof Error ? err.message : 'Failed to update relationship');
+      console.error('Error updating relationship:', reason(err));
+      setError(reason(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -320,11 +351,12 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
       setSaving(true);
 
       // Delete relationships involving this person
-      await supabase
+      const { error: linkError } = await supabase
         .from('extracted_relationships')
         .delete()
         .eq('import_job_id', jobId)
         .or(`source_extracted_id.eq.${memberId},target_extracted_id.eq.${memberId}`);
+      if (linkError) throw linkError;
 
       // Delete the person
       const { error } = await supabase
@@ -351,7 +383,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Deleted by admin',
       );
     } catch (err) {
-      console.error('Error deleting member:', err);
+      console.error('Error deleting member:', reason(err));
       setError(err instanceof Error ? err.message : 'Failed to delete member');
     } finally {
       setSaving(false);
@@ -383,7 +415,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Deleted by admin',
       );
     } catch (err) {
-      console.error('Error deleting relationship:', err);
+      console.error('Error deleting relationship:', reason(err));
       setError(err instanceof Error ? err.message : 'Failed to delete relationship');
     } finally {
       setSaving(false);
@@ -399,8 +431,12 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
     try {
       setSaving(true);
 
-      const primaryId = selectedForMerge[0];
-      const duplicateIds = selectedForMerge.slice(1);
+      // The record kept decides whether the person is imported, so never keep
+      // a rejected or uncertain one over a good one.
+      const order = ['duplicate', 'verified', 'needs_review', 'uncertain', 'rejected'];
+      const rank = (id: string) =>
+        order.indexOf(members.find(m => m.id === id)?.verification_status ?? 'rejected');
+      const [primaryId, ...duplicateIds] = [...selectedForMerge].sort((a, b) => rank(a) - rank(b));
 
       for (const duplicateId of duplicateIds) {
         const result = await mergeExtractedPeople(primaryId, duplicateId, {
@@ -425,7 +461,9 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
       setSelectedForMerge([]);
       await loadReviewData();
     } catch (err) {
-      console.error('Error merging members:', err);
+      console.error('Error merging members:', reason(err));
+      // A merge can stop half way: show what is really saved.
+      await loadReviewData();
       setError(err instanceof Error ? err.message : 'Failed to merge members');
     } finally {
       setSaving(false);
@@ -455,7 +493,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         `Conflict resolved: ${resolution}`,
       );
     } catch (err) {
-      console.error('Error resolving conflict:', err);
+      console.error('Error resolving conflict:', reason(err));
       setError(err instanceof Error ? err.message : 'Failed to resolve conflict');
     } finally {
       setSaving(false);
@@ -466,35 +504,109 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
     await handleUpdateMember(memberId, { verification_status: status });
   };
 
-  const handleApproveImport = async () => {
-    // Check for unresolved conflicts
-    if (conflicts.length > 0) {
-      if (!confirm(`There are ${conflicts.length} unresolved conflicts. Approve anyway?`)) {
-        return;
-      }
-    }
+  const reviews = useMemo(
+    () => (tree ? reviewDuplicates(members, relationships, tree, addAsNew) : []),
+    [members, relationships, tree, addAsNew],
+  );
+  const lostLinks = useMemo(
+    () => (tree ? linksLostBySkipping(members, relationships, tree) : []),
+    [members, relationships, tree],
+  );
+  const undecided = reviews.filter(r => r.needsDecision).length;
 
-    // Check for uncertain members
-    const uncertainMembers = members.filter(m => m.verification_status === 'uncertain');
-    if (uncertainMembers.length > 0) {
-      if (!confirm(`There are ${uncertainMembers.length} uncertain members. Approve anyway?`)) {
-        return;
-      }
+  const handleSkipDuplicate = async (memberId: string, personId: string) => {
+    try {
+      setSaving(true);
+      await skipAsExisting(memberId, personId);
+      setMembers(prev =>
+        prev.map(m =>
+          m.id === memberId
+            ? { ...m, verification_status: 'duplicate', potential_duplicate_of: personId }
+            : m,
+        ),
+      );
+      await recordReviewHistory(
+        'person_edited',
+        'person',
+        memberId,
+        { duplicateDecision: 'skip', existingPersonId: personId },
+        'Skipped: already in the tree',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that decision');
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const handleAddAsNew = async (review: MemberReview) => {
+    try {
+      setSaving(true);
+      if (review.skippedAs || review.brokenSkip) {
+        await undoSkip(review.memberId);
+        setMembers(prev =>
+          prev.map(m =>
+            m.id === review.memberId
+              ? { ...m, verification_status: 'needs_review', potential_duplicate_of: undefined }
+              : m,
+          ),
+        );
+      }
+      onAddAsNewChange(prev => {
+        const next = new Set(prev);
+        review.matches.forEach(m => next.add(decisionKey(review.memberId, m.personId)));
+        return next;
+      });
+      await recordReviewHistory(
+        'person_edited',
+        'person',
+        review.memberId,
+        { duplicateDecision: 'add_as_new', notPeople: review.matches.map(m => m.personId) },
+        'Added as a different person',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that decision');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleApproveImport = async () => {
+    // Set before any await, so a double click cannot run the import twice.
+    if (approving.current) return;
+    approving.current = true;
 
     try {
       setSaving(true);
+      setError(null);
 
-      // Update job status to ready_to_import
-      const { error: updateError } = await supabase
-        .from('family_import_jobs')
-        .update({
-          status: 'approved',
-          reviewed_at: new Date().toISOString(),
-        })
-        .eq('id', jobId);
-
-      if (updateError) throw updateError;
+      const approved = await approveImport(jobId, familyId, addAsNew, ({ possible, lost, impossibleDates }) => {
+        const questions: string[] = [];
+        if (impossibleDates.length > 0) {
+          questions.push(
+            `These have a death date before the birth date and will NOT be imported: ${impossibleDates.join(', ')}.`,
+          );
+        }
+        if (conflicts.length > 0) {
+          questions.push(`There are ${conflicts.length} unresolved conflicts.`);
+        }
+        const uncertain = members.filter(m => m.verification_status === 'uncertain').length;
+        if (uncertain > 0) {
+          questions.push(`${uncertain} uncertain people will NOT be imported, nor will their links.`);
+        }
+        if (possible.length > 0) {
+          questions.push(
+            `These have the same name as someone in the tree and will be added again: ${possible
+              .map(p => p.memberName)
+              .join(', ')}.`,
+          );
+        }
+        if (lost.length > 0) {
+          questions.push(`${lost.length} links to skipped people will NOT be created (listed above).`);
+        }
+        return questions.length === 0 || window.confirm(`${questions.join('\n\n')}\n\nImport anyway?`);
+      });
+      if (!approved) return;
 
       await recordReviewHistory(
         'job_approved',
@@ -504,11 +616,14 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
         'Import approved by admin',
       );
 
-      onApprove();
+      onApprove(approved.lost);
     } catch (err) {
-      console.error('Error approving import:', err);
-      setError(err instanceof Error ? err.message : 'Failed to approve import');
+      console.error('Error approving import:', reason(err));
+      // Refresh so the screen shows whatever blocked it.
+      await loadReviewData(true);
+      setError(reason(err));
     } finally {
+      approving.current = false;
       setSaving(false);
     }
   };
@@ -579,7 +694,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
             <p className="text-gray-600 mb-4">{error}</p>
             <div className="flex gap-3 justify-center">
               <button
-                onClick={loadReviewData}
+                onClick={() => loadReviewData()}
                 className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
               >
                 Retry
@@ -760,8 +875,32 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
           </div>
         )}
 
+        {loadError && (
+          <div className="mx-6 mt-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3">
+            <p className="flex-1 text-sm text-red-800">
+              Import is blocked: it cannot be checked against the current tree. {loadError}
+            </p>
+            <button onClick={() => loadReviewData()} className="px-3 py-1 rounded-lg bg-red-600 text-white text-sm">
+              Retry
+            </button>
+          </div>
+        )}
+        {job?.processing_error && (
+          <p className="mx-6 mt-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-900">
+            Check the PDF: {job.processing_error}
+          </p>
+        )}
+
         {/* Content */}
         <div className="flex-1 overflow-auto p-6">
+          <DuplicateCheckPanel
+            reviews={reviews}
+            lost={lostLinks}
+            addAsNew={addAsNew}
+            disabled={saving}
+            onSkip={handleSkipDuplicate}
+            onAddAsNew={handleAddAsNew}
+          />
           {activeTab === 'members' && (
             <MembersTab
               members={members}
@@ -821,9 +960,14 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
                 Cancel
               </button>
             </div>
+            {undecided > 0 && (
+              <p className="text-sm text-orange-700">
+                Decide on {undecided} {undecided === 1 ? 'person' : 'people'} already in the tree first.
+              </p>
+            )}
             <button
               onClick={handleApproveImport}
-              disabled={saving}
+              disabled={saving || !tree || !!loadError || undecided > 0}
               className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center gap-2"
             >
               {saving ? (
@@ -848,7 +992,7 @@ export const ImportReviewDashboard: React.FC<ImportReviewDashboardProps> = ({
 // Members Tab Component
 interface MembersTabProps {
   members: EditingMember[];
-  onUpdate: (id: string, updates: Partial<ExtractedFamilyMember>) => void;
+  onUpdate: (id: string, updates: Partial<ExtractedFamilyMember>) => Promise<boolean>;
   onDelete: (id: string) => void;
   onVerify: (id: string, status: VerificationStatus) => void;
   mergeMode: boolean;
@@ -881,12 +1025,20 @@ const MembersTab: React.FC<MembersTabProps> = ({
     setEditForm(member);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (editingId) {
-      const { isEditing, ...updates } = editForm as Partial<ExtractedFamilyMember> & {
-        isEditing?: boolean;
-      };
-      onUpdate(editingId, updates);
+      // Only the fields on this form, so nothing else is written back stale.
+      // An emptied box means "no value": the database rejects ''.
+      const updates = {
+        full_name: editForm.full_name,
+        gender: editForm.gender || null,
+        birth_date: editForm.birth_date || null,
+        death_date: editForm.death_date || null,
+        generation_label: editForm.generation_label || null,
+        branch: editForm.branch || null,
+      } as Partial<ExtractedFamilyMember>;
+      // Keep the form open, with what was typed, if it could not be saved.
+      if (!(await onUpdate(editingId, updates))) return;
       setEditingId(null);
       setEditForm({});
     }
@@ -1063,7 +1215,11 @@ const MembersTab: React.FC<MembersTabProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {member.verification_status !== 'verified' && (
+                  {(member.verification_status === 'duplicate' ||
+                    member.verification_status === 'rejected') && (
+                    <span className="text-xs text-gray-500">Not imported</span>
+                  )}
+                  {!['verified', 'duplicate'].includes(member.verification_status) && (
                     <button
                       onClick={() => onVerify(member.id, 'verified')}
                       className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
@@ -1100,7 +1256,7 @@ const MembersTab: React.FC<MembersTabProps> = ({
 interface RelationshipsTabProps {
   relationships: EditingRelationship[];
   members: ExtractedFamilyMember[];
-  onUpdate: (id: string, updates: Partial<ExtractedRelationship>) => void;
+  onUpdate: (id: string, updates: Partial<ExtractedRelationship>) => Promise<boolean>;
   onDelete: (id: string) => void;
   getVerificationIcon: (status: VerificationStatus | 'conflicting') => React.ReactNode;
   getConfidenceColor: (confidence: number) => string;
@@ -1127,9 +1283,15 @@ const RelationshipsTab: React.FC<RelationshipsTabProps> = ({
     setEditForm(relationship);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (editingId) {
-      onUpdate(editingId, editForm);
+      // Only the fields on this form, so nothing else is written back stale.
+      const updates = {
+        relationship_type: editForm.relationship_type,
+        relationship_notes: editForm.relationship_notes || null,
+      } as Partial<ExtractedRelationship>;
+      // Keep the form open, with what was typed, if it could not be saved.
+      if (!(await onUpdate(editingId, updates))) return;
       setEditingId(null);
       setEditForm({});
     }

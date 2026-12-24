@@ -36,7 +36,7 @@ interface CollaborationPageProps {
   onRefresh: () => void;
 }
 
-export const CollaborationPage: React.FC<CollaborationPageProps> = ({
+const CollaborationPageView: React.FC<CollaborationPageProps> = ({
   family,
   currentUser,
   currentRole,
@@ -50,6 +50,9 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
   const [reviewNotes, setReviewNotes] = useState<{ [id: string]: string }>({});
   const [privacySaved, setPrivacySaved] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
 
   const canManage = currentRole === 'admin';
   const [privacySettings, setPrivacySettings] = useState(family.privacy_settings || {
@@ -66,6 +69,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
   };
 
   const handleSavePrivacy = async () => {
+    if (savingPrivacy) return;
+    setSavingPrivacy(true);
     setActionError(null);
     try {
       await updateFamilyAction(family.id, {
@@ -78,6 +83,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
       setActionError(
         error instanceof Error ? error.message : 'Could not save privacy settings.',
       );
+    } finally {
+      setSavingPrivacy(false);
     }
   };
 
@@ -94,6 +101,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
   };
 
   const handleReview = async (id: string, decision: 'approved' | 'rejected') => {
+    if (reviewingId) return;
+    setReviewingId(id);
     setActionError(null);
     try {
       await reviewChangeRequestAction(
@@ -109,6 +118,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
           ? error.message
           : 'Could not review the change request.',
       );
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -338,6 +349,7 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
                         />
                         <button
                           onClick={() => handleReview(cr.id, 'rejected')}
+                          disabled={reviewingId !== null}
                           className="px-3.5 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1"
                         >
                           <XCircle className="w-3.5 h-3.5" />
@@ -345,6 +357,7 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
                         </button>
                         <button
                           onClick={() => handleReview(cr.id, 'approved')}
+                          disabled={reviewingId !== null}
                           className="px-3.5 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"
                         >
                           <CheckCircle className="w-3.5 h-3.5" />
@@ -462,7 +475,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
               )}
               <button
                 onClick={handleSavePrivacy}
-                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors"
+                disabled={savingPrivacy}
+                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors"
               >
                 Save Privacy Settings
               </button>
@@ -488,3 +502,8 @@ export const CollaborationPage: React.FC<CollaborationPageProps> = ({
     </div>
   );
 };
+
+// Remounted per family, so forms, links and filters never carry over to another one.
+export const CollaborationPage: React.FC<CollaborationPageProps> = (props) => (
+  <CollaborationPageView key={props.family.id} {...props} />
+);

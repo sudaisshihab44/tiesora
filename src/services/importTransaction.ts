@@ -13,6 +13,8 @@ import type {
 
 interface ImportResult {
   success: boolean;
+  /** The import ran and was saved, even if some rows were left out. */
+  committed: boolean;
   importedPeople: number;
   importedRelationships: number;
   errors: string[];
@@ -24,7 +26,9 @@ interface ImportResult {
  * This function calls the PostgreSQL function to perform atomic import.
  * 
  * Flow:
- * 1. Verify job status is 'ready_to_import'
+ * 1. Verify the job is 'approved'. Only approveImport() sets that, after the
+ *    check against people already in the tree (the database function itself
+ *    also accepts 'processed', which has not been checked).
  * 2. Call PostgreSQL function import_approved_family_data
  * 3. Handle results and return detailed import information
  */
@@ -34,6 +38,7 @@ export async function executeImportTransaction(
 ): Promise<ImportResult> {
   const result: ImportResult = {
     success: false,
+    committed: false,
     importedPeople: 0,
     importedRelationships: 0,
     errors: [],
@@ -55,7 +60,7 @@ export async function executeImportTransaction(
 
     if (jobError) throw new Error(`Failed to load import job: ${jobError.message}`);
     if (!job) throw new Error('Import job not found');
-    if (job.status !== 'approved' && job.status !== 'processed') {
+    if (job.status !== 'approved') {
       throw new Error(`Import job is not approved (status: ${job.status})`);
     }
 
@@ -71,6 +76,7 @@ export async function executeImportTransaction(
 
     // Parse result from PostgreSQL function
     if (data) {
+      result.committed = true;
       result.success = data.success || false;
       result.importedPeople = data.importedPeople || 0;
       result.importedRelationships = data.importedRelationships || 0;
@@ -84,23 +90,37 @@ export async function executeImportTransaction(
     const errorMsg = err instanceof Error ? err.message : 'Unknown error';
     result.errors.push(errorMsg);
 
-    // Try to update job status to failed (best effort)
+    // The reply can be lost after the database already saved the import, so ask
+    // the job instead of overwriting its status.
     if (supabase) {
-      try {
-        await supabase
-          .from('family_import_jobs')
-          .update({
-            status: 'failed',
-            import_summary: { error: errorMsg },
-          })
-          .eq('id', jobId);
-      } catch {
-        // Ignore secondary error
+      const { data: job } = await supabase
+        .from('family_import_jobs')
+        .select('status, imported_person_count, imported_relationship_count, processing_error')
+        .eq('id', jobId)
+        .maybeSingle();
+      if (job?.status === 'completed') {
+        result.committed = true;
+        result.importedPeople = job.imported_person_count || 0;
+        result.importedRelationships = job.imported_relationship_count || 0;
+        // The function saved its own list of rows it left out.
+        result.errors = job.processing_error ? job.processing_error.split('; ') : [];
       }
     }
 
     return result;
   }
+}
+
+/** Groups the database function's per-row notes, which name nobody, into counts. */
+export function summariseImportNotes(notes: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const note of notes) {
+    const text = /^Skipped .*\bsibling\b/.test(note)
+      ? 'Sibling links are not stored: the tree shows siblings through shared parents'
+      : note;
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+  }
+  return [...counts].map(([text, count]) => (count > 1 ? `${text} (${count})` : text));
 }
 
 /**
@@ -157,7 +177,7 @@ export async function getImportStatistics(jobId: string) {
     .from('import_conflicts')
     .select('*', { count: 'exact', head: true })
     .eq('import_job_id', jobId)
-    .eq('resolved', false);
+    .eq('resolution_status', 'pending');
 
   return {
     job,
@@ -188,53 +208,4 @@ export async function cancelImportJob(jobId: string): Promise<void> {
     .from('family_import_jobs')
     .update({ status: 'cancelled' })
     .eq('id', jobId);
-}
-
-/**
- * Rollback an import (admin only, use with caution)
- * This removes all people and relationships that were imported from a specific job
- */
-export async function rollbackImport(jobId: string): Promise<void> {
-  if (!supabase) {
-    throw new Error('Supabase client not initialized');
-  }
-
-  // Get all linked person IDs
-  const { data: linkedMembers, error } = await supabase
-    .from('extracted_family_members')
-    .select('linked_person_id')
-    .eq('import_job_id', jobId)
-    .not('linked_person_id', 'is', null);
-
-  if (error) throw error;
-
-  if (linkedMembers && linkedMembers.length > 0) {
-    const personIds = linkedMembers.map(m => m.linked_person_id).filter(Boolean);
-
-    // Delete relationships involving these people
-    for (const personId of personIds) {
-      await supabase
-        .from('relationships')
-        .delete()
-        .or(`source_person_id.eq.${personId},target_person_id.eq.${personId}`);
-    }
-
-    // Delete the people
-    await supabase.from('family_people').delete().in('id', personIds as string[]);
-
-    // Clear linked_person_id in extracted members
-    await supabase
-      .from('extracted_family_members')
-      .update({ linked_person_id: null })
-      .eq('import_job_id', jobId);
-
-    // Update job status
-    await supabase
-      .from('family_import_jobs')
-      .update({
-        status: 'rolled_back',
-        import_summary: { rollback_date: new Date().toISOString() },
-      })
-      .eq('id', jobId);
-  }
 }

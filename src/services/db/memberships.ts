@@ -1,19 +1,23 @@
 import type { FamilyMembership, Role } from '../../types';
 import { normalizeRole } from '../../types';
-import { db, execute, queryMany, queryOne } from './core';
+import { DbError, db, deleteReturning, queryAll, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { mapMembership } from './mappers';
+import { revokePendingInvitations } from './invitations';
 import type { MembershipRow } from './rows';
 
 export async function listMemberships(
   familyId: string,
 ): Promise<FamilyMembership[]> {
-  const rows = await queryMany<MembershipRow>(
-    db()
-      .from('family_memberships')
-      .select('*')
-      .eq('family_id', familyId)
-      .order('created_at', { ascending: true }),
+  const rows = await queryAll<MembershipRow>(
+    (from, to) =>
+      db()
+        .from('family_memberships')
+        .select('*', { count: 'exact' })
+        .eq('family_id', familyId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
     'load memberships',
   );
   return rows.map(mapMembership);
@@ -50,6 +54,8 @@ export async function getMembershipForFamily(
       .select('*')
       .eq('user_id', userId)
       .eq('family_id', familyId)
+      // A suspended member has no role.
+      .eq('status', 'active')
       .limit(1),
     'load membership',
   );
@@ -99,6 +105,15 @@ export async function updateMemberRole(
 export async function revokeMembership(
   membershipId: string,
 ): Promise<FamilyMembership> {
+  const current = await queryOne<MembershipRow>(
+    db().from('family_memberships').select('*').eq('id', membershipId).single(),
+    'load membership',
+  );
+  // An unused invitation would let them straight back in, so cancel those first.
+  if (current.user_email) {
+    await revokePendingInvitations(current.family_id, current.user_email);
+  }
+
   const updated = await queryOne<MembershipRow>(
     db()
       .from('family_memberships')
@@ -132,10 +147,12 @@ export async function deleteMembership(membershipId: string): Promise<void> {
     'load membership',
   );
 
-  await execute(
-    db().from('family_memberships').delete().eq('id', membershipId),
+  // Row-level security blocks a delete silently, without raising an error.
+  const removed = await deleteReturning(
+    db().from('family_memberships').delete().eq('id', membershipId).select('id'),
     'delete membership',
   );
+  if (!removed) throw new DbError('The membership was not deleted');
 
   await recordAudit({
     family_id: current.family_id,

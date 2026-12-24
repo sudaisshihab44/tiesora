@@ -65,6 +65,11 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // `npm run dev` listens on the whole network, so never serve private folders.
+      // Setting `deny` replaces Vite's defaults, hence they are repeated here.
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/family-fill/**', '**/.orch/**', '**/.claude/**'],
+      },
     },
   };
 });

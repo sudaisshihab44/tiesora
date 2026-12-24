@@ -90,8 +90,8 @@ async function callGroq(prompt: string, apiKey: string): Promise<string> {
   });
 
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 800);
-    console.error(`[extract-family-pdf] Groq ${response.status}: ${detail}`);
+    // Status only: provider error bodies can echo the family text back.
+    console.error(`[extract-family-pdf] Groq ${response.status}`);
     throw new Error(`Groq ${response.status}`);
   }
 
@@ -124,8 +124,8 @@ async function callGemini(
   );
 
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 800);
-    console.error(`[extract-family-pdf] Gemini ${response.status}: ${detail}`);
+    // Status only: provider error bodies can echo the family text back.
+    console.error(`[extract-family-pdf] Gemini ${response.status}`);
     throw new Error(`Gemini ${response.status}`);
   }
 

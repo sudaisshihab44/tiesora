@@ -1,5 +1,5 @@
 import type { Memory } from '../../types';
-import { DbError, db, defined, deleteReturning, queryAll, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, isGone, queryAll, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { deleteFamilyPhoto } from './storage';
 import { mapMemory, toDbDate } from './mappers';
@@ -137,6 +137,7 @@ export async function deleteMemory(memoryId: string): Promise<void> {
     'delete memory',
   );
   if (!removed) {
+    if (await isGone('memories', memoryId)) return;
     throw new DbError(
       'The memory was not deleted. Only admins of this family can delete it',
     );

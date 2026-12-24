@@ -106,6 +106,18 @@ export async function deleteReturning(
   return (await queryMany(promise, context)).length > 0;
 }
 
+/**
+ * True when the row no longer exists. After a delete that removed nothing, this
+ * tells a second click that lost the race from a delete the database blocked.
+ */
+export async function isGone(table: string, id: string): Promise<boolean> {
+  const rows = await queryMany<{ id: string }>(
+    db().from(table).select('id').eq('id', id),
+    'check deletion',
+  );
+  return rows.length === 0;
+}
+
 /** Awaits a query where only success/failure matters (insert/delete). */
 export async function execute(
   promise: ThenableResult<unknown>,

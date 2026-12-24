@@ -225,8 +225,8 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
   const selectedTreePerson = selectedLayoutPerson;
 
   const configuredHomePerson = useMemo(
-    () => findConfiguredHomePerson(layoutPeople),
-    [layoutPeople],
+    () => findConfiguredHomePerson(layoutPeople, relationships),
+    [layoutPeople, relationships],
   );
 
   const homePerson = configuredHomePerson;
@@ -1284,6 +1284,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
           }
           isHomePerson={isFocusHome}
           hasHomePerson={Boolean(homePerson)}
+          homePersonName={homePerson?.display_name}
           onGoHome={handleGoHomePerson}
           homeOnly={isHomeOnlyView}
           onShowChildren={handleShowChildren}
@@ -1344,7 +1345,7 @@ export const FamilyTreeCanvas: React.FC<FamilyTreeCanvasProps> = ({
               <p className="text-xs text-stone-600 mt-2 leading-relaxed">
                 {people.length === 0
                   ? 'This family does not contain any member records yet.'
-                  : '“Darvesh Mohammed” was not found in this family. Use the search above to choose a family member.'}
+                  : 'No home person could be worked out for this family. Use the search above to choose a family member.'}
               </p>
             </div>
           </div>

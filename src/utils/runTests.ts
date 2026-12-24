@@ -6,6 +6,8 @@ import { runAssistantEngineTestSuite } from './assistantEngine.test';
 import { runDbMapperTestSuite } from '../services/db/mappers.test';
 import { runGenerationsTestSuite } from './generations.test';
 import { runRelationshipLinksTestSuite } from './relationshipLinks.test';
+import { runBirthdayTests } from '../components/common/birthdays.test';
+import { runImportDuplicatesTestSuite } from '../services/importDuplicates.test';
 
 interface SuiteResult {
   total: number;
@@ -59,9 +61,16 @@ printSuite('Effective Generations', generations);
 const links = runRelationshipLinksTestSuite();
 printSuite('Relationship Links and Member Search', links);
 
-const total = links.total + generations.total + relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
-const passed = links.passed + generations.passed + relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
-const failed = links.failed + generations.failed + relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
+const duplicates = runImportDuplicatesTestSuite();
+printSuite('Import Duplicates', duplicates);
+
+// Uses assert, so a failure throws and ends the run with a non-zero exit code.
+runBirthdayTests();
+console.log('\n--- Upcoming Birthdays ---\n✅ PASS');
+
+const total = 1 + duplicates.total + links.total + generations.total + relationship.total + focus.total + viewport.total + treeLayout.total + assistant.total + mappers.total;
+const passed = 1 + duplicates.passed + links.passed + generations.passed + relationship.passed + focus.passed + viewport.passed + treeLayout.passed + assistant.passed + mappers.passed;
+const failed = duplicates.failed + links.failed + generations.failed + relationship.failed + focus.failed + viewport.failed + treeLayout.failed + assistant.failed + mappers.failed;
 
 console.log('\n=========================================');
 console.log(`Total: ${total} | Passed: ${passed} | Failed: ${failed}`);

@@ -1,5 +1,5 @@
 import type { Family, PrivacySettings } from '../../types';
-import { DbError, db, defined, execute, queryMany, queryOne } from './core';
+import { DbError, db, defined, deleteReturning, queryMany, queryOne } from './core';
 import { recordAudit } from './auditLogs';
 import { DEFAULT_PRIVACY_SETTINGS, mapFamily } from './mappers';
 import type { FamilyRow } from './rows';
@@ -106,8 +106,12 @@ export async function updateFamily(
 }
 
 export async function deleteFamily(familyId: string): Promise<void> {
-  await execute(
-    db().from('families').delete().eq('id', familyId),
+  // Row-level security blocks a delete silently, without raising an error.
+  const removed = await deleteReturning(
+    db().from('families').delete().eq('id', familyId).select('id'),
     'delete family',
   );
+  if (!removed) {
+    throw new DbError('The family was not deleted. Only admins of this family can delete it');
+  }
 }

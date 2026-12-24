@@ -3,8 +3,53 @@
 // server/family-inquiries.ts
 import { createClient } from "@supabase/supabase-js";
 
+// src/utils/focusTree.ts
+function findConfiguredHomePerson(people, relationships) {
+  const { parentMap, childMap } = buildFocusIndex(people, relationships);
+  const countBelow = (id) => {
+    const found = /* @__PURE__ */ new Set();
+    const queue = [...childMap.get(id) ?? []];
+    while (queue.length) {
+      const next = queue.pop();
+      if (next === id || found.has(next)) continue;
+      found.add(next);
+      queue.push(...childMap.get(next) ?? []);
+    }
+    return found.size;
+  };
+  return people.filter((person) => !parentMap.get(person.id)?.length).map((person) => ({ person, below: countBelow(person.id) })).filter((root) => root.below > 0).sort(
+    (a, b) => b.below - a.below || Number(b.person.gender === "male") - Number(a.person.gender === "male") || a.person.created_at.localeCompare(b.person.created_at) || a.person.id.localeCompare(b.person.id)
+  )[0]?.person;
+}
+var PARENT_TYPES = /* @__PURE__ */ new Set(["parent", "adoptive_parent", "step_parent"]);
+var SPOUSE_TYPES = /* @__PURE__ */ new Set(["spouse", "partner"]);
+function addUnique(map, key, value) {
+  const list = map.get(key) ?? [];
+  if (!list.includes(value)) list.push(value);
+  map.set(key, list);
+}
+function buildFocusIndex(people, relationships) {
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const parentMap = /* @__PURE__ */ new Map();
+  const childMap = /* @__PURE__ */ new Map();
+  const spouseMap = /* @__PURE__ */ new Map();
+  for (const relationship of relationships) {
+    const source = byId.get(relationship.source_person_id);
+    const target = byId.get(relationship.target_person_id);
+    if (!source || !target || source.id === target.id) continue;
+    if (PARENT_TYPES.has(relationship.relationship_type)) {
+      addUnique(parentMap, target.id, source.id);
+      addUnique(childMap, source.id, target.id);
+    } else if (SPOUSE_TYPES.has(relationship.relationship_type)) {
+      addUnique(spouseMap, source.id, target.id);
+      addUnique(spouseMap, target.id, source.id);
+    }
+  }
+  return { byId, parentMap, childMap, spouseMap };
+}
+
 // src/utils/relationshipEngine.ts
-var PARENT_TYPES = [
+var PARENT_TYPES2 = [
   "parent",
   "adoptive_parent",
   "step_parent"
@@ -13,18 +58,18 @@ var BLOOD_PARENT_TYPES = /* @__PURE__ */ new Set([
   "parent",
   "adoptive_parent"
 ]);
-var SPOUSE_TYPES = /* @__PURE__ */ new Set([
+var SPOUSE_TYPES2 = /* @__PURE__ */ new Set([
   "spouse",
   "partner"
 ]);
 var graphCache = /* @__PURE__ */ new WeakMap();
 function isParentType(type) {
-  return PARENT_TYPES.includes(type);
+  return PARENT_TYPES2.includes(type);
 }
 function isSpouseType(type) {
-  return SPOUSE_TYPES.has(type);
+  return SPOUSE_TYPES2.has(type);
 }
-function addUnique(map, key, value) {
+function addUnique2(map, key, value) {
   const list = map.get(key) ?? [];
   if (!list.includes(value)) list.push(value);
   map.set(key, list);
@@ -160,8 +205,8 @@ function buildFamilyGraph(allPeople, allRelationships) {
       continue;
     }
     if (!candidateKeys.has(edgeKey(source.id, target.id))) continue;
-    addUnique(spouseMap, source.id, target.id);
-    addUnique(spouseMap, target.id, source.id);
+    addUnique2(spouseMap, source.id, target.id);
+    addUnique2(spouseMap, target.id, source.id);
     link(adjacency, source.id, target.id);
   }
   return {
@@ -917,7 +962,7 @@ function findShortestGraphPath(startId, endId, graph) {
 }
 
 // src/utils/familyKnowledge.ts
-var PARENT_TYPES2 = /* @__PURE__ */ new Set([
+var PARENT_TYPES3 = /* @__PURE__ */ new Set([
   "parent",
   "adoptive_parent",
   "step_parent"
@@ -926,7 +971,7 @@ var BLOOD_PARENT_TYPES2 = /* @__PURE__ */ new Set([
   "parent",
   "adoptive_parent"
 ]);
-var SPOUSE_TYPES2 = /* @__PURE__ */ new Set([
+var SPOUSE_TYPES3 = /* @__PURE__ */ new Set([
   "spouse",
   "partner"
 ]);
@@ -1134,7 +1179,7 @@ function buildFamilyKnowledge(records) {
     const source = peopleById.get(sourceId);
     const target = peopleById.get(targetId);
     if (!source || !target || source.id === target.id) continue;
-    if (PARENT_TYPES2.has(type)) {
+    if (PARENT_TYPES3.has(type)) {
       const parentLink = {
         person: source,
         type,
@@ -1164,7 +1209,7 @@ function buildFamilyKnowledge(records) {
       connect(source.id, target.id);
       continue;
     }
-    if (SPOUSE_TYPES2.has(type)) {
+    if (SPOUSE_TYPES3.has(type)) {
       const forward = {
         person: target,
         status: relationship.relationship_status,
@@ -2214,9 +2259,14 @@ function buildContext(previous, updates, clearPending = true) {
   }
   return next;
 }
+function exampleNames(knowledge) {
+  const first = findConfiguredHomePerson(knowledge.people, knowledge.relationships) ?? knowledge.people[0];
+  const second = knowledge.people.find((person) => person.id !== first?.id);
+  return [first?.display_name ?? "this person", second?.display_name ?? "that person"];
+}
 function suggestionsFor(knowledge, primaryId, pair) {
   const suggestions = [];
-  const primary = (primaryId ? knowledge.peopleById.get(primaryId) : void 0) ?? knowledge.people.find((person) => person.display_name === "Darvesh Mohammed") ?? knowledge.people.find(
+  const primary = (primaryId ? knowledge.peopleById.get(primaryId) : void 0) ?? findConfiguredHomePerson(knowledge.people, knowledge.relationships) ?? knowledge.people.find(
     (person) => (knowledge.adjacency.get(person.id)?.size ?? 0) > 0
   ) ?? knowledge.people[0];
   const pairCandidate = pair ?? (() => {
@@ -2506,7 +2556,7 @@ function mentionClarification(question, mention, role, knowledge, context, pendi
 }
 function noViewerAnswer(knowledge, context) {
   return answerBase({
-    text: `I can't verify which member of **${knowledge.family.name}** represents you, so I won't guess. Please name the person you mean, for example: "Who are Darvesh Mohammed's children?"`,
+    text: `I can't verify which member of **${knowledge.family.name}** represents you, so I won't guess. Please name the person you mean, for example: "Who are ${exampleNames(knowledge)[0]}'s children?"`,
     status: "clarification",
     suggestions: suggestionsFor(knowledge),
     context
@@ -2684,7 +2734,7 @@ function findRelationshipPair(question, knowledge, scan, context, forced, viewer
   }
   return {
     missing: answerBase({
-      text: `To calculate a relationship I need two recorded family members. Name both people, for example: "How is Darvesh Mohammed related to Abdul Hayath?"`,
+      text: `To calculate a relationship I need two recorded family members. Name both people, for example: "How is ${exampleNames(knowledge)[0]} related to ${exampleNames(knowledge)[1]}?"`,
       status: "clarification",
       suggestions: suggestionsFor(knowledge),
       context
@@ -3971,6 +4021,7 @@ var rateLimits = /* @__PURE__ */ new Map();
 var RATE_LIMIT = 30;
 var RATE_WINDOW_MS = 6e4;
 var MAX_QUESTION_LENGTH = 1200;
+var MAX_ID_LENGTH = 64;
 var INTENTS = /* @__PURE__ */ new Set([
   "relationship",
   "common_ancestors",
@@ -4028,14 +4079,14 @@ function sanitizeContext(value) {
   if (!value || typeof value !== "object") return {};
   const input = value;
   const context = {};
-  if (typeof input.lastPersonId === "string") context.lastPersonId = input.lastPersonId;
+  if (isId(input.lastPersonId)) context.lastPersonId = input.lastPersonId;
   if (Array.isArray(input.lastPersonIds)) {
-    context.lastPersonIds = input.lastPersonIds.filter((id) => typeof id === "string").slice(0, 100);
+    context.lastPersonIds = input.lastPersonIds.filter(isId).slice(0, 100);
   }
   if (typeof input.lastListLabel === "string") {
     context.lastListLabel = input.lastListLabel.slice(0, 200);
   }
-  if (input.lastPair && typeof input.lastPair === "object" && typeof input.lastPair.aId === "string" && typeof input.lastPair.bId === "string") {
+  if (input.lastPair && typeof input.lastPair === "object" && isId(input.lastPair.aId) && isId(input.lastPair.bId)) {
     context.lastPair = {
       aId: input.lastPair.aId,
       bId: input.lastPair.bId
@@ -4054,21 +4105,20 @@ function sanitizeContext(value) {
     context.pendingRole = input.pendingRole;
   }
   if (Array.isArray(input.pendingSelections)) {
-    context.pendingSelections = input.pendingSelections.filter(
-      (selection) => Boolean(selection) && typeof selection === "object" && typeof selection.personId === "string" && ["a", "b", "subject"].includes(
-        String(selection.role)
-      )
-    ).slice(0, 5);
+    context.pendingSelections = sanitizeSelections(input.pendingSelections);
   }
   return context;
+}
+function isId(value) {
+  return typeof value === "string" && value.length <= MAX_ID_LENGTH;
 }
 function sanitizeSelections(value) {
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (selection) => Boolean(selection) && typeof selection === "object" && typeof selection.personId === "string" && ["a", "b", "subject"].includes(
+    (selection) => Boolean(selection) && typeof selection === "object" && isId(selection.personId) && ["a", "b", "subject"].includes(
       String(selection.role)
     )
-  ).slice(0, 5);
+  ).slice(0, 5).map(({ personId, role }) => ({ personId, role }));
 }
 function checkRateLimit(userId) {
   const now = Date.now();
@@ -4206,7 +4256,7 @@ function validateSummary(summary, answer, allPeople) {
   if (containsAnyKnownName(cleaned, nonCited)) return null;
   return cleaned;
 }
-async function summarizeVerifiedAnswer(answer, people) {
+async function summarizeVerifiedAnswer(answer, people, privacy) {
   if (!envValue("GROQ_API_KEY")) return answer;
   if (!["verified", "calculated"].includes(answer.status)) return answer;
   if (answer.citedPeople.length === 0) return answer;
@@ -4218,7 +4268,8 @@ async function summarizeVerifiedAnswer(answer, people) {
       name: person.display_name,
       generation: person.generation_level,
       gender: person.gender,
-      birthDate: person.birth_date ?? null,
+      // Same rule as the engine: a family can hide living members' dates.
+      birthDate: privacy.hideLivingDates && person.living_status === "living" ? null : person.birth_date ?? null,
       deathDate: person.death_date ?? null,
       branch: person.branch ?? null
     })),
@@ -4472,7 +4523,11 @@ async function handler(req, res) {
     const planned = await planWithGroq(question, records, context);
     if (planned) answer = planned;
   }
-  answer = await summarizeVerifiedAnswer(answer, records.people);
+  answer = await summarizeVerifiedAnswer(
+    answer,
+    records.people,
+    records.family.privacy_settings
+  );
   sendJson(res, 200, serializeAnswer(answer));
 }
 export {

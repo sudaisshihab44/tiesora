@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { storage } from './services/storage';
 import { getSessionUser, onAuthStateChange, signOut, getRoleFromDB } from './services/auth';
 import { isSupabaseConfigured } from './services/supabase';
@@ -31,6 +31,7 @@ function clearPendingInvite(): void {
 import * as db from './services/db';
 import { deletePersonAction, deleteRelationshipAction } from './services/dataActions';
 import { equivalentRelationshipIds } from './utils/relationshipLinks';
+import { computeEffectiveGenerations } from './utils/generations';
 import {
   Family,
   FamilyPerson,
@@ -117,6 +118,8 @@ export default function App() {
     isOpen: boolean; targetPerson?: FamilyPerson; editPerson?: FamilyPerson;
   }>({ isOpen: false });
   const [relExplorerPair, setRelExplorerPair] = useState<{ aId?: string; bId?: string }>({});
+  // Bumped on every "Find Path" so an explorer that is already open restarts.
+  const [explorerRequest, setExplorerRequest] = useState(0);
 
   // ── Data state ────────────────────────────────────────────────────────────
   const [families,       setFamilies]       = useState<Family[]>([]);
@@ -157,6 +160,36 @@ export default function App() {
     setDataError(null);
     setDataLoading(false);
     setDataLoaded(true);
+  }, []);
+
+  // Drops everything that belongs to the signed-out account, so the next person
+  // to sign in on this tab cannot see it.
+  const forgetFamilyData = useCallback(() => {
+    refreshSeqRef.current += 1; // a load still in flight must not refill this
+    setFamilies([]);
+    setCurrentFamily(storage.getCurrentFamily());
+    setPeople([]);
+    setRelationships([]);
+    setMemories([]);
+    setEvents([]);
+    setMemberships([]);
+    setInvitations([]);
+    setChangeRequests([]);
+    setNotifications([]);
+    setAuditLogs([]);
+    setSelectedPerson(null);
+    setIsProfileDrawerOpen(false);
+    setAddRelativeState({ isOpen: false });
+    setRelExplorerPair({});
+    setTreePathHighlightIds([]);
+    setIsAssistantOpen(false);
+    setIsOnboardingOpen(false);
+    setPendingEmail('');
+    setActionError(null);
+    setDataError(null);
+    setDataLoading(false);
+    setDataLoaded(false);
+    setCurrentTab('dashboard');
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -459,11 +492,12 @@ export default function App() {
         setCurrentUser(null);
         setVerifiedRole('viewer');
         setVerifiedFamilyId('');
+        forgetFamilyData();
       }
     });
 
     return () => { cancelled = true; unsubAuth(); };
-  }, [refreshAll, applyVerifiedRole, enterApp]);
+  }, [refreshAll, applyVerifiedRole, enterApp, forgetFamilyData]);
 
   // Demo mode only: localStorage is the source of truth there.
   useEffect(() => {
@@ -509,6 +543,17 @@ export default function App() {
   })();
   const isAdmin = verifiedRole === 'admin';
 
+  // selectedPerson is a copy taken at click time. The drawer (and the edit form
+  // opened from it) must use the current record, or an edit or refresh stays
+  // hidden and saving writes the old values back.
+  const drawerPerson = useMemo(() => {
+    if (!selectedPerson) return null;
+    const current = people.find((p) => p.id === selectedPerson.id);
+    if (!current) return selectedPerson; // just added, list still loading
+    const level = computeEffectiveGenerations(people, relationships).get(current.id);
+    return { ...current, generation_level: level ?? current.generation_level };
+  }, [selectedPerson, people, relationships]);
+
   // ── Handlers ─────────────────────────────────────────────────────────────
   const handleSelectPerson = (person: FamilyPerson) => {
     setSelectedPerson(person);
@@ -524,12 +569,14 @@ export default function App() {
       bId: person.id,
     });
     setIsProfileDrawerOpen(false);
+    setExplorerRequest((n) => n + 1);
     setCurrentTab('relationships');
   };
 
   const handleExploreRelationshipPair = (personAId: string, personBId: string) => {
     setRelExplorerPair({ aId: personAId, bId: personBId });
     setIsProfileDrawerOpen(false);
+    setExplorerRequest((n) => n + 1);
     setCurrentTab('relationships');
   };
 
@@ -542,7 +589,7 @@ export default function App() {
 
   const handleNavigate = useCallback((tab: string) => {
     if (tab === 'tree') {
-      // A normal Interactive Tree visit always starts from the Darvesh-only
+      // A normal Interactive Tree visit always starts from the home-person
       // view. Path/jump actions use handleJumpToTreeWithHighlight instead.
       setSelectedPerson(null);
       setIsProfileDrawerOpen(false);
@@ -555,6 +602,12 @@ export default function App() {
   }, []);
 
   const handleSwitchFamily = async (familyId: string) => {
+    // The open profile, path and pair belong to the family being left.
+    setSelectedPerson(null);
+    setIsProfileDrawerOpen(false);
+    setAddRelativeState({ isOpen: false });
+    setRelExplorerPair({});
+    setTreePathHighlightIds([]);
     storage.setCurrentFamilyId(familyId);
 
     if (!isSupabaseConfigured && currentUser) {
@@ -625,8 +678,7 @@ export default function App() {
     setVerifiedFamilyId('');
     setInviteToken('');
     clearPendingInvite();
-    setDataLoaded(false);
-    setDataError(null);
+    forgetFamilyData();
   };
 
   // ── Loading spinner ───────────────────────────────────────────────────────
@@ -962,6 +1014,7 @@ export default function App() {
 
           {resolvedTab === 'relationships' && (
             <RelationshipExplorer
+              key={`${currentFamily.id}:${explorerRequest}`}
               people={people}
               relationships={relationships}
               initialPersonAId={relExplorerPair.aId}
@@ -1058,7 +1111,7 @@ export default function App() {
       />
 
       <PersonProfileDrawer
-        person={selectedPerson}
+        person={drawerPerson}
         isOpen={isProfileDrawerOpen}
         onClose={() => setIsProfileDrawerOpen(false)}
         people={people}
